@@ -455,12 +455,41 @@ notifSheet.addEventListener("click", async (e) => {
       : notif === "ticker" ? "On — banners without message preview"
       : "On — banners include the message");
     notifSheet.hidden = true;
+    if (notif === "off") hideNudge();
+    refreshNudge();
   } catch (err) {
     setErr(`[${new Date().toLocaleTimeString()}] ${err.message}`);
   } finally {
     opt.disabled = false;
   }
 });
+
+// ── 聊天列表顶部常驻提醒：push 没真正生效时才出现，点击复用通知三档层 ──
+const nudge = document.getElementById("nudge");
+const NUDGE_HIDE = "fluentchat:nudge:hide";
+const hideNudge = () => {
+  try { sessionStorage.setItem(NUDGE_HIDE, "1"); } catch {}
+  if (nudge) nudge.hidden = true;
+};
+async function refreshNudge() {
+  if (!nudge) return;
+  let on = false;
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      const reg = await navigator.serviceWorker.getRegistration();
+      on = !!(reg && await reg.pushManager.getSubscription());
+    }
+  } catch {}
+  let dismissed = false;
+  try { dismissed = sessionStorage.getItem(NUDGE_HIDE) === "1"; } catch {}
+  nudge.hidden = on || dismissed;
+}
+if (nudge) {
+  document.getElementById("nudge-close").addEventListener("click", hideNudge);
+  document.getElementById("nudge-enable").addEventListener("click", () => { notifSheet.hidden = false; });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshNudge(); });
+  refreshNudge();
+}
 // 点击通知后把对应聊天顶上来（sw.js 的 notificationclick postMessage）
 navigator.serviceWorker?.addEventListener("message", (e) => {
   if (e.data?.kind === "open-chat" && e.data.unit) {

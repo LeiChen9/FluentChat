@@ -144,7 +144,7 @@ async def load(env, user: str, unit: str, now: int | None = None) -> dict:
 async def prefs(env, user: str) -> dict:
     row = await _first(env, "SELECT * FROM prefs WHERE user=?", user)
     if row is None:
-        await env.DB.prepare("INSERT INTO prefs(user) VALUES(?) ON CONFLICT(user) DO NOTHING").bind(user).run()
+        await env.DB.prepare("INSERT INTO prefs(user,notif) VALUES(?,'off') ON CONFLICT(user) DO NOTHING").bind(user).run()
         row = await _first(env, "SELECT * FROM prefs WHERE user=?", user)
     return row
 

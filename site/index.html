@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261125-13">
+<link rel="stylesheet" href="css/app.css?v=20261129-3">
 </head>
 <body>
 <div class="app">
@@ -22,6 +22,12 @@
       <header class="page-head">
         <h1 class="page-title">Chats</h1>
       </header>
+      <div class="nudge" id="nudge" hidden>
+        <button class="nudge__main" id="nudge-enable" type="button">
+          <b>Turn on notifications</b><i>So Leo can reach you when you're away.</i>
+        </button>
+        <button class="nudge__x" id="nudge-close" type="button" aria-label="Dismiss"></button>
+      </div>
       <ul class="row-list" id="chat-list"></ul>
     </section>
 
@@ -328,6 +334,6 @@
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261125-13"></script>
+<script type="module" src="js/app.js?v=20261129-2"></script>
 </body>
 </html>
