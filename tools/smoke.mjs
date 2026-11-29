@@ -1,6 +1,6 @@
 // 冒烟测试：不依赖浏览器，用 DOM / AudioContext / WebSocket 的桩跑通新消息链：
 // 列表从 /conversations 渲染 → 进聊天拉 /conversation → 发消息 POST /messages
-// → 轮询拿到 AI 消息 → POST /seen → offline 状态不 typing → reset → Fiona's Class。
+// → 轮询拿到 AI 消息 → POST /seen → offline 状态不 typing → Fiona's Class。
 // 跑法：node tools/smoke.mjs （最后一行打印 SMOKE PASS 即通过）
 const els = new Map();
 function match(el, sel) {
@@ -57,7 +57,7 @@ function mkEl(id = "", tag = "div") {
   return e;
 }
 for (const i of ["chat-list","moment-list","moment-form","moment-input","moment-send","chat-name","chat-state","chat-av",
-  "chat-body","chat-bar","chat-input","chat-send","chat-back","chat-call","chat-reset",
+  "chat-body","chat-bar","chat-input","chat-send","chat-back","chat-call",
   "call","call-av","call-name","call-state","call-said","call-end",
   "call-back","call-list","call-detail-name","call-detail-meta","call-detail-body",
   "auth","auth-form","auth-user","auth-pass","auth-err","auth-reg",
@@ -129,7 +129,7 @@ globalThis.fetch = async (url, opts) => {
       : text("[]");
   }
   if (u === "/me" || u === "/profile") return json({ user: "riceball" });
-  if (u === "/ping" || u === "/away" || u === "/seen" || u === "/reset" || u === "/transcript" || u === "/prefs") return json({ ok: true });
+  if (u === "/ping" || u === "/away" || u === "/seen" || u === "/transcript" || u === "/prefs") return json({ ok: true });
   if (u === "/moments" && (opts?.method || "GET") === "POST") {
     const body = JSON.parse(opts.body);
     userPosts.unshift({ id: `user:${userPosts.length + 1}`, scope: "user", unit: "me",
@@ -297,11 +297,6 @@ await tick(30);
 if (els.get("chat-state").textContent !== "Offline") throw new Error(`offline header: ${els.get("chat-state").textContent}`);
 if (body.querySelectorAll(".msg--typing").length) throw new Error("offline shows typing");
 console.log("✓ offline 不 typing，顶栏 Offline");
-
-els.get("chat-reset").fire("click");
-await tick(20);
-if (!calls.some((c) => c.url === "/reset")) throw new Error("reset not posted");
-console.log("✓ reset 清服务端时间线");
 
 classRow.children[0].fire("click");
 await tick(20);

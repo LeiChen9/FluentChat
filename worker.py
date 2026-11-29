@@ -755,21 +755,6 @@ class Default(WorkerEntrypoint):
             await moments.schedule_echo(self.env, user, unit, now)
             return Response.json({"ok": True})
 
-        if request.method == "POST" and path.endswith("/reset"):
-            body = await request.json()
-            unit = body.get("unit")
-            if unit not in PERSONAS:
-                return Response.json({"error": "unit 非法"}, status=400)
-            ids = await convo.voice_ids(self.env, user, unit)
-            await convo.reset(self.env, user, unit, convo.now_ms())
-            for cid in ids:
-                try:
-                    await self.env.DATA.delete(f"{user}/voice/{cid}")
-                    await self.env.DATA.delete(f"{user}/voice/{cid}.type")
-                except Exception:
-                    pass
-            return Response.json({"ok": True})
-
         # ── presence ─────────────────────────────────────────────────────
         if request.method == "POST" and (path.endswith("/ping") or path.endswith("/away")):
             try:

@@ -660,20 +660,3 @@ async def bump_engagement(env, user: str, unit: str, now: int, warm: bool) -> No
         "UPDATE conversations SET engagement=MIN(1,engagement+?), engagement_at=?, "
         "updated_at=? WHERE user=? AND unit=?"
     ).bind(0.3 if warm else 0.2, now, now, user, unit).run()
-
-
-async def voice_ids(env, user: str, unit: str) -> list[str]:
-    rows = await _all(env,
-        "SELECT client_id FROM messages WHERE user=? AND unit=? "
-        "AND kind='voice' AND client_id IS NOT NULL", user, unit)
-    return [r["client_id"] for r in rows]
-
-
-async def reset(env, user: str, unit: str, now: int) -> None:
-    await env.DB.prepare("DELETE FROM messages WHERE user=? AND unit=?").bind(user, unit).run()
-    await env.DB.prepare("DELETE FROM jobs WHERE user=? AND unit=?").bind(user, unit).run()
-    await env.DB.prepare(
-        "UPDATE conversations SET npc_read_seq=0, user_seen_seq=0, reply_due_at=NULL, "
-        "turn_id=NULL, turn_expires_at=0, turn_kind=NULL, glow_until=0, burst_left=0, "
-        "proactive_sent=0, proactive_last_at=0, updated_at=? WHERE user=? AND unit=?"
-    ).bind(now, user, unit).run()
