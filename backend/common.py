@@ -90,20 +90,14 @@ def deepseek_open(now: datetime | None = None) -> bool:
 MODEL_CHAIN = [
     {"name": "deepseek-v4.1-flash", "endpoint": "opencode", "gate": "off_peak"},
     {"name": "glm-5.3-flash", "endpoint": "opencode"},
-    {"name": "minimax/minimax-m3.1-flash:free", "endpoint": "kilo"},
     {"name": "command-a-plus-05-2026", "endpoint": "cohere"},
     {"name": "command-a-reasoning-08-2025", "endpoint": "cohere"},
     {"name": "nvidia/nemotron-3.5-lightning-30b-a3b", "endpoint": "requesty"},
-    {"name": "novita/ling-3.1-flash", "endpoint": "requesty"},
     {"name": "openai/gpt-oss-120b", "endpoint": "groq", "max_input_tokens": GROQ_MAX_INPUT_TOKENS},
     {"name": "openai/gpt-oss-20b", "endpoint": "groq", "max_input_tokens": GROQ_MAX_INPUT_TOKENS},
     {"name": "north-mini-code-1-0", "endpoint": "cohere"},
-    {"name": "nvidia/muse-glimmer-30b", "endpoint": "requesty"},
-    {"name": "liquid/lfm-2.5-2.6b:free", "endpoint": "openrouter"},
     {"name": "agnes-3.0-flash", "endpoint": "agnes"},
-    {"name": "poolside/laguna-s-2.1:free", "endpoint": "kilo"},
     {"name": "qwen/qwen3.8-27b", "endpoint": "groq", "max_input_tokens": GROQ_MAX_INPUT_TOKENS},
-    {"name": "nvidia/nemotron-3-super-120b-a12b:free", "endpoint": "kilo"},
 ]
 
 
