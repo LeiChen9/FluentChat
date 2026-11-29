@@ -215,7 +215,7 @@ async def append(env, user: str, unit: str, role: str, text: str, t: int,
 async def recent(env, user: str, unit: str, limit: int = 30) -> list:
     rows = await _all(env,
         "SELECT id,role,text,t,kind,hidden FROM messages "
-        "WHERE user=? AND unit=? AND kind IN ('text','transcript') "
+        "WHERE user=? AND unit=? AND kind IN ('text','transcript','voice') "
         "ORDER BY id DESC LIMIT ?", user, unit, limit)
     return list(reversed(rows))
 
@@ -223,11 +223,11 @@ async def recent(env, user: str, unit: str, limit: int = 30) -> list:
 async def tail(env, user: str, unit: str, after: int = 0, limit: int = 50) -> list:
     if after:
         return await _all(env,
-            "SELECT id,role,kind,text,t,hidden,client_id FROM messages "
+            "SELECT id,role,kind,text,dur,t,hidden,client_id FROM messages "
             "WHERE user=? AND unit=? AND id>? ORDER BY id LIMIT ?",
             user, unit, after, limit)
     rows = await _all(env,
-        "SELECT id,role,kind,text,t,hidden,client_id FROM messages "
+        "SELECT id,role,kind,text,dur,t,hidden,client_id FROM messages "
         "WHERE user=? AND unit=? ORDER BY id DESC LIMIT ?", user, unit, limit)
     return list(reversed(rows))
 
@@ -242,7 +242,7 @@ async def last_text(env, user: str, unit: str):
 async def last_any(env, user: str, unit: str):
     return await _first(env,
         "SELECT id,role,text,t,kind,hidden,client_id FROM messages "
-        "WHERE user=? AND unit=? AND kind IN ('text','call') AND hidden=0 "
+        "WHERE user=? AND unit=? AND kind IN ('text','call','voice') AND hidden=0 "
         "ORDER BY id DESC LIMIT 1", user, unit)
 
 
@@ -660,6 +660,13 @@ async def bump_engagement(env, user: str, unit: str, now: int, warm: bool) -> No
         "UPDATE conversations SET engagement=MIN(1,engagement+?), engagement_at=?, "
         "updated_at=? WHERE user=? AND unit=?"
     ).bind(0.3 if warm else 0.2, now, now, user, unit).run()
+
+
+async def voice_ids(env, user: str, unit: str) -> list[str]:
+    rows = await _all(env,
+        "SELECT client_id FROM messages WHERE user=? AND unit=? "
+        "AND kind='voice' AND client_id IS NOT NULL", user, unit)
+    return [r["client_id"] for r in rows]
 
 
 async def reset(env, user: str, unit: str, now: int) -> None:

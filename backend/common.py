@@ -9,6 +9,7 @@ pusher Worker 里（web-push 库），Python 不碰。
 
 import asyncio
 import json
+import os
 from datetime import datetime, timedelta, timezone
 
 from workers import fetch as js_fetch
@@ -168,3 +169,76 @@ async def _save_subs(env, user: str, subs: list) -> None:
 
 def vapid_pubkey(env) -> str:
     return getattr(env, "VAPID_PUBLIC_KEY", "") or ""
+
+
+# ── 语音转写：Groq Whisper（复用现有 key，按整段文件转写）──────────────────
+GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_STT_MODEL = "whisper-large-v3"
+# Groq 前面挂着 Cloudflare 的机器人规则：空 UA / 非常规 UA 会直接 403(1010)。
+# 用一个普通浏览器 UA，避免被按「签名」拦掉。
+STT_UA = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) "
+          "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1")
+
+
+def _multipart(fields: dict, filename: str, content: bytes, content_type: str):
+    boundary = "----fluentchat" + os.urandom(8).hex()
+    out = bytearray()
+    for name, value in fields.items():
+        out += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n"
+                f"{value}\r\n").encode()
+    out += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; "
+            f"filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n").encode()
+    out += content + b"\r\n" + f"--{boundary}--\r\n".encode()
+    return bytes(out), f"multipart/form-data; boundary={boundary}"
+
+
+async def groq_transcribe(audio: bytes, filename: str, mime: str) -> tuple[str, str]:
+    """Return (transcript, status); status is for server logs only."""
+    key = env_key("GROQ_API_KEY")
+    if not key:
+        return "", "no_key"
+    if not audio:
+        return "", "empty_audio"
+    body, ctype = _multipart({"model": GROQ_STT_MODEL, "response_format": "json"},
+                             filename, audio, mime)
+    for attempt in range(2):
+        try:
+            resp = await asyncio.wait_for(
+                js_fetch(GROQ_STT_URL, method="POST",
+                         headers={"Authorization": f"Bearer {key}",
+                                  "Content-Type": ctype,
+                                  "User-Agent": STT_UA},
+                         body=body),
+                timeout=30.0)
+            if resp.status == 200:
+                data = await resp.json()
+                text = str(data.get("text") or "").strip()
+                return (text, "ok") if text else ("", "empty")
+            detail = (await resp.text())[:160]
+            print(f"[stt] HTTP {resp.status}: {detail}")
+            if attempt == 0 and resp.status in (403, 429, 500, 502, 503, 504):
+                await asyncio.sleep(1.0)
+                continue
+            snippet = " ".join(detail.split())[:60]
+            return "", (f"http{resp.status}:{snippet}" if snippet else f"http{resp.status}")
+        except Exception as e:
+            print(f"[stt] failed: {type(e).__name__}: {str(e)[:160]}")
+            if attempt == 0:
+                await asyncio.sleep(0.5)
+                continue
+            return "", f"err:{type(e).__name__}"
+
+
+# ── 语音转写首选：Workers AI Whisper（同一网络内，无外网 403 / 跨区问题）──
+async def ai_transcribe(env, audio: bytes) -> tuple[str, str]:
+    try:
+        from pyodide.ffi import to_js
+        from js import Object
+        import base64 as _b64
+        inputs = to_js({"audio": _b64.b64encode(audio).decode()}, dict_converter=Object.fromEntries)
+        res = await env.AI.run("@cf/openai/whisper-large-v3-turbo", inputs)
+        text = str(getattr(res, "text", "") or "").strip()
+        return (text, "ai") if text else ("", "ai:empty")
+    except Exception as e:
+        print(f"[stt-ai] {type(e).__name__}: {str(e)[:160]}")
+        return "", f"ai:err:{str(e)[:100]}"

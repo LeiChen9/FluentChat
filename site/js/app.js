@@ -1,4 +1,4 @@
-import { initChat } from "./live.js?v=20261125-2";
+import { initChat } from "./live.js?v=20261129-10";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls } from "./calls.js?v=20261114-6";
 import { initClass } from "./class.js?v=20261114-8";

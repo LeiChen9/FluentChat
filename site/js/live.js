@@ -40,6 +40,14 @@ export function initChat({ show, back, openCall, openClass }) {
   const sendBtn = document.getElementById("chat-send");
   const backBtn = document.getElementById("chat-back");
   const callBtn = document.getElementById("chat-call");
+  const voiceBtn = document.getElementById("chat-voice");
+  const holdBtn = document.getElementById("chat-hold");
+  const recOverlay = document.getElementById("rec");
+  const recTimeEl = document.getElementById("rec-time");
+  const recHintEl = document.getElementById("rec-hint");
+  const micNudge = document.getElementById("mic-nudge");
+  const micEnable = document.getElementById("mic-enable");
+  const micClose = document.getElementById("mic-close");
   const resetBtn = document.getElementById("chat-reset");
 
   const callBox = document.getElementById("call");
@@ -55,6 +63,8 @@ export function initChat({ show, back, openCall, openClass }) {
   let unit = null;
   let ready = false;
   let mode = "text";
+  let voiceMode = false;
+  let micGranted = false;
 
   let audioCtx = null;
   let micStream = null;
@@ -75,6 +85,21 @@ export function initChat({ show, back, openCall, openClass }) {
   let openSeq = 0;
   const pendingNodes = new Map(); // client_id -> 乐观气泡 node
   const drawnIds = new Set();     // 已上屏的服务端消息 id
+
+  // 语音条录制：WebAudio 抓 PCM16@16k，前端拼 WAV 上传（避开 MediaRecorder 的
+  // Safari/编码差异，Groq Whisper 对 WAV 最稳）。
+  const REC_RATE = 16000;
+  const REC_HINT = "Release to send · slide up to cancel";
+  const REC_HINT_CANCEL = "Release to cancel";
+  let recActive = false;
+  let recStream = null;
+  let recPcm = [];
+  let recStart = 0;
+  let recTimer = 0;
+  let recCancel = false;
+  let recHeld = false;
+  let recStartY = 0;
+  let recSrc = null, recProc = null, recSink = null;
 
   let people = [];
   const statusMap = new Map(); // unit -> active/away/busy/offline
@@ -108,7 +133,8 @@ export function initChat({ show, back, openCall, openClass }) {
       row.dot.className = `dot dot--${c.status}`;
       const last = c.last;
       if (last) {
-        row.preview.textContent = clip((last.role === "me" ? "You: " : "") + last.text);
+        const who = last.role === "me" ? "You: " : "";
+        row.preview.textContent = last.kind === "voice" ? `${who}Voice message` : clip(who + last.text);
         row.time.textContent = fmtRowTime(last.t);
         row.at = last.t;
       } else {
@@ -195,31 +221,135 @@ export function initChat({ show, back, openCall, openClass }) {
     if (unit && !typingEl) setChatState(STATUS_LABEL[statusMap.get(unit.id)] || "");
   }
 
+  // 微信式：点麦克风 → 输入栏整条换成「按住 说话」；点键盘切回文字
+  function setVoiceMode(on) {
+    if (recActive) return;
+    voiceMode = on;
+    bar.classList.toggle("is-voice", on);
+    if (holdBtn) holdBtn.hidden = !on;
+    if (on) input.blur();
+    else input.focus();
+  }
+
+  function showRec() {
+    if (recOverlay) recOverlay.hidden = false;
+    if (holdBtn) holdBtn.classList.add("is-recording");
+    if (recTimeEl) recTimeEl.textContent = "0:00";
+    if (recHintEl) recHintEl.textContent = REC_HINT;
+  }
+  function hideRec() {
+    if (recOverlay) recOverlay.hidden = true;
+    if (holdBtn) holdBtn.classList.remove("is-recording");
+  }
+
+  // 麦克风权限提醒：没在本会话成功拿到过 mic，就在 Chats 列表顶部挂一条。
+  const MIC_HIDE = "fluentchat:micnudge:hide";
+  function refreshMicNudge() {
+    if (!micNudge) return;
+    let dismissed = false;
+    try { dismissed = sessionStorage.getItem(MIC_HIDE) === "1"; } catch {}
+    micNudge.hidden = micGranted || dismissed;
+  }
+  async function primeMic() {
+    if (!navigator.mediaDevices) { setChatState("Mic unavailable"); return; }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach((t) => t.stop());
+      micGranted = true;
+      refreshMicNudge();
+    } catch {
+      setChatState("Mic blocked — enable in Settings");
+    }
+  }
+
+  function maybeStamp(t) {
+    if (t == null) return;
+    if (lastStamp == null || t - lastStamp >= TIME_GAP
+        || new Date(t).toDateString() !== new Date(lastStamp).toDateString()) {
+      const cur = new Date(t), prev = new Date(lastStamp ?? t);
+      const stamp = document.createElement("p");
+      stamp.className = "msg msg--time";
+      const fmt = lastStamp != null && cur.toDateString() === prev.toDateString()
+        ? { hour: "2-digit", minute: "2-digit", hour12: false }
+        : { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false };
+      stamp.textContent = cur.toLocaleString("zh-CN", fmt);
+      body.append(stamp);
+    }
+    lastStamp = t;
+  }
+
+  function mount(node) {
+    body.append(node);
+    if (typingEl) body.append(typingEl);
+    scrollDown(true);
+    return node;
+  }
+
   function addBubble(who, text, t, opts = {}) {
     if (t === undefined) t = Date.now();
-    if (t != null) {
-      if (lastStamp == null || t - lastStamp >= TIME_GAP
-          || new Date(t).toDateString() !== new Date(lastStamp).toDateString()) {
-        const cur = new Date(t), prev = new Date(lastStamp ?? t);
-        const stamp = document.createElement("p");
-        stamp.className = "msg msg--time";
-        const fmt = lastStamp != null && cur.toDateString() === prev.toDateString()
-          ? { hour: "2-digit", minute: "2-digit", hour12: false }
-          : { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false };
-        stamp.textContent = cur.toLocaleString("zh-CN", fmt);
-        body.append(stamp);
-      }
-      lastStamp = t;
-    }
+    maybeStamp(t);
     const node = document.createElement("p");
     node.className = `msg msg--${who}`;
     node.textContent = text;
     if (opts.id) node.dataset.id = opts.id;
     if (opts.clientId) node.dataset.clientId = opts.clientId;
-    body.append(node);
-    if (typingEl) body.append(typingEl);
-    scrollDown(true);
-    return node;
+    return mount(node);
+  }
+
+  function addVoice(m) {
+    maybeStamp(m.t);
+    const node = document.createElement("div");
+    node.className = `msg msg--${m.role === "me" ? "me" : "ai"} msg--voice`;
+    node.innerHTML = `
+      <div class="voice__row">
+        <span class="voice__play"></span>
+        <span class="voice__wave"></span>
+        <span class="voice__dur">${fmtDur(m.dur || 0)}</span>
+      </div>
+      <p class="voice__text" hidden></p>`;
+    node.querySelector(".voice__text").textContent = m.text || "";
+    bindVoice(node, m);
+    return mount(node);
+  }
+
+  // 短按播放/暂停；长按 0.5s 展开或收起转写（转写已随消息存好，不用再请求）
+  function bindVoice(node, m) {
+    const unitId = unit?.id;
+    const textEl = node.querySelector(".voice__text");
+    let longTimer = 0, long = false, startY = 0;
+    const toggleText = () => {
+      textEl.hidden = !textEl.hidden;
+      if (!textEl.hidden && !textEl.textContent) textEl.textContent = "Transcript unavailable";
+    };
+    const play = () => {
+      let audio = node._audio;
+      if (!audio) {
+        audio = new Audio(`/voice?unit=${encodeURIComponent(unitId)}&client_id=${encodeURIComponent(m.client_id)}`);
+        audio.preload = "auto";
+        audio.addEventListener("ended", () => node.classList.remove("is-playing"));
+        node._audio = audio;
+      }
+      if (audio.paused) {
+        audio.currentTime = 0;
+        audio.play().catch(() => setChatState("Can't play voice"));
+      } else {
+        audio.pause();
+      }
+      node.classList.toggle("is-playing", !audio.paused);
+    };
+    node.addEventListener("pointerdown", (e) => {
+      long = false; startY = e.clientY;
+      longTimer = setTimeout(() => { long = true; toggleText(); }, 500);
+    });
+    node.addEventListener("pointermove", (e) => {
+      if (Math.abs(e.clientY - startY) > 10) clearTimeout(longTimer);
+    });
+    node.addEventListener("pointerup", () => {
+      clearTimeout(longTimer);
+      if (!long) play();
+    });
+    node.addEventListener("pointercancel", () => clearTimeout(longTimer));
+    node.addEventListener("contextmenu", (e) => e.preventDefault());
   }
 
   function showTyping() {
@@ -243,6 +373,7 @@ export function initChat({ show, back, openCall, openClass }) {
     drawnIds.add(m.id);
     if (m.kind === "call") { addCallLine({ id: m.client_id, text: m.text }); return; }
     if (m.kind === "review") { addReviewCard(m.text); return; }
+    if (m.kind === "voice") { addVoice(m); return; }
     if (m.client_id && pendingNodes.has(m.client_id)) { settle(m.client_id, m.id); return; }
     addBubble(m.role === "me" ? "me" : "ai", m.text, m.t, { id: m.id });
   }
@@ -257,6 +388,7 @@ export function initChat({ show, back, openCall, openClass }) {
 
   function updateHeader(data) {
     statusMap.set(data.unit, data.status);
+    if (recActive || recHeld) return;
     if (data.typing) { showTyping(); setChatState("typing…"); }
     else { hideTyping(); setChatState(STATUS_LABEL[data.status] || ""); }
   }
@@ -342,10 +474,12 @@ export function initChat({ show, back, openCall, openClass }) {
     } catch {}
     show?.();
     scrollDown(true);
+    refreshMicNudge();
     startPoll();
   }
 
   function teardown() {
+    if (recActive) stopVoice(true);
     openSeq++;
     connectSeq++;
     if (callRec) { flushPending(); finalizeCall(); }
@@ -847,11 +981,145 @@ export function initChat({ show, back, openCall, openClass }) {
     else setChatState(text);
   }
 
+  // ── 语音条：按住录音、松开发送、上滑取消 ─────────────────────────────
+  const blobToDataURL = (blob) => new Promise((done, fail) => {
+    const fr = new FileReader();
+    fr.onload = () => done(fr.result);
+    fr.onerror = () => fail(fr.error);
+    fr.readAsDataURL(blob);
+  });
+
+  function pcmToWav(chunks, rate) {
+    const dataLen = chunks.reduce((n, c) => n + c.length, 0);
+    const buf = new ArrayBuffer(44 + dataLen);
+    const dv = new DataView(buf);
+    const w = (o, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, "RIFF"); dv.setUint32(4, 36 + dataLen, true); w(8, "WAVEfmt ");
+    dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
+    dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data");
+    dv.setUint32(40, dataLen, true);
+    let off = 44;
+    for (const c of chunks) { new Uint8Array(buf, off, c.length).set(c); off += c.length; }
+    return new Blob([buf], { type: "audio/wav" });
+  }
+
+  async function startVoice() {
+    if (recActive || mode !== "text" || !unit) return;
+    if (!navigator.mediaDevices) { hideRec(); setChatState("Mic unavailable"); return; }
+    showRec();
+    try {
+      recStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
+      });
+    } catch {
+      hideRec(); setChatState("Mic unavailable"); return;
+    }
+    micGranted = true;
+    refreshMicNudge();
+    const ctx = ensureAudio();
+    recPcm = []; recCancel = false; recStart = Date.now();
+    recSrc = ctx.createMediaStreamSource(recStream);
+    recProc = ctx.createScriptProcessor(4096, 1, 1);
+    recProc.onaudioprocess = (e) => {
+      if (!recActive) return;
+      const input = e.inputBuffer.getChannelData(0);
+      recPcm.push(float32ToPcm16Bytes(downsample(input, ctx.sampleRate, REC_RATE)));
+    };
+    recSink = ctx.createGain();
+    recSink.gain.value = 0;
+    recActive = true;
+    recSrc.connect(recProc);
+    recProc.connect(recSink);
+    recSink.connect(ctx.destination);
+    if (!recHeld) { stopVoice(true); return; }
+    recTimer = setInterval(() => {
+      const sec = Math.floor((Date.now() - recStart) / 1000);
+      if (recTimeEl) recTimeEl.textContent = fmtDur(sec * 1000);
+      if (recHintEl) recHintEl.textContent = recCancel ? REC_HINT_CANCEL : REC_HINT;
+      if (sec >= 60) stopVoice(false);
+    }, 250);
+  }
+
+  function stopVoice(cancel) {
+    if (!recActive) return;
+    recCancel = cancel;
+    recActive = false;
+    clearInterval(recTimer); recTimer = 0;
+    const stream = recStream; recStream = null;
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    for (const n of [recProc, recSrc, recSink]) { if (n) { try { n.disconnect(); } catch {} } }
+    recProc = recSrc = recSink = null;
+    finishVoice();
+  }
+
+  async function finishVoice() {
+    hideRec();
+    const chunks = recPcm; recPcm = [];
+    const samples = chunks.reduce((n, c) => n + c.length, 0) / 2;
+    const realDur = Math.round((samples / REC_RATE) * 1000);
+    if (recCancel) { recCancel = false; showStatus(); return; }
+    const blob = pcmToWav(chunks, REC_RATE);
+    if (!blob.size || realDur < 400) { setChatState("Too short"); return; }
+    await sendVoice(blob, realDur);
+  }
+
+  async function sendVoice(blob, dur) {
+    const u = unit;
+    if (!u) return;
+    setChatState("Sending voice…");
+    try {
+      const data = await blobToDataURL(blob);
+      const res = await fetch("/voice", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ unit: u.id, client_id: crypto.randomUUID(),
+          mime: blob.type, dur, tz: new Date().getTimezoneOffset(), data }),
+      });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
+      if (out.status === "offline") setChatState("Offline");
+      poll(); refresh();
+      window.dispatchEvent(new CustomEvent("fc:sent"));
+    } catch (e) {
+      setChatState(e.message || "Voice send failed");
+    }
+  }
+
   // ── 交互 ─────────────────────────────────────────────────────────────
   backBtn.addEventListener("click", () => back?.());
   callBtn.addEventListener("click", () => startCall());
   callEnd.addEventListener("click", hangUp);
   resetBtn.addEventListener("click", resetChat);
+
+  voiceBtn?.addEventListener("click", () => { if (mode !== "text") return; setVoiceMode(!voiceMode); });
+
+  micEnable?.addEventListener("click", primeMic);
+  micClose?.addEventListener("click", () => {
+    try { sessionStorage.setItem(MIC_HIDE, "1"); } catch {}
+    if (micNudge) micNudge.hidden = true;
+  });
+  refreshMicNudge();
+
+  if (holdBtn) {
+    holdBtn.addEventListener("pointerdown", (e) => {
+      if (mode !== "text" || !unit || recActive) return;
+      e.preventDefault();
+      recHeld = true;
+      recStartY = e.clientY;
+      try { holdBtn.setPointerCapture(e.pointerId); } catch {}
+      startVoice();
+    });
+    holdBtn.addEventListener("pointermove", (e) => {
+      if (!recActive) return;
+      const up = recStartY - e.clientY;
+      if (up > 60 && !recCancel) { recCancel = true; if (recHintEl) recHintEl.textContent = REC_HINT_CANCEL; }
+      else if (up <= 60 && recCancel) { recCancel = false; if (recHintEl) recHintEl.textContent = REC_HINT; }
+    });
+    holdBtn.addEventListener("pointerup", () => { recHeld = false; if (recActive) stopVoice(recCancel); });
+    holdBtn.addEventListener("pointercancel", () => { recHeld = false; if (recActive) stopVoice(true); });
+    holdBtn.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
 
   const fitInput = () => {
     input.style.height = "auto";

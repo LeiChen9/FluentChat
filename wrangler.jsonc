@@ -39,6 +39,9 @@
     { "binding": "PUSHER", "service": "fluentchat-pusher" }
   ],
 
+  // Workers AI：语音条转写走 Cloudflare 自家推理，避免跨区外部 API 被拦。
+  "ai": { "binding": "AI" },
+
   // 1 分钟：只跑离线通知器（新 AI 消息 → 横幅）；5 分钟：日界 + 主动代打。
   "triggers": {
     "crons": ["*/5 * * * *", "* * * * *"]

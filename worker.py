@@ -5,6 +5,7 @@ message and schedules a reply; the server-side scheduler generates when the
 persona is actually available. Offline personas do nothing: no read, no model
 call, no push. The phone is a renderer, not a timing source."""
 
+import base64
 import json
 import random
 import re
@@ -14,8 +15,9 @@ from workers import Response, WorkerEntrypoint, fetch as js_fetch
 from workers import wait_until
 from workers.asgi import run_in_background
 from backend import auth, cloud_npc, convo, life, moments
-from backend.common import (ENDPOINTS, _load_subs, _save_subs,
-                            bind_worker_env, env_key, run_chain, vapid_pubkey)
+from backend.common import (ENDPOINTS, _load_subs, _save_subs, ai_transcribe,
+                            bind_worker_env, env_key,
+                            groq_transcribe, run_chain, vapid_pubkey)
 from backend.prompt_data import PROMPTS
 from backend.time_context import DEFAULT_TZ_OFFSET, build_time_context, clamp_tz
 from backend.units import CLASS_INTRO, UNIT_LESSONS
@@ -330,6 +332,53 @@ async def _contact(env, unit: str) -> dict | None:
         return None
 
 
+def _voice_ext(mime: str) -> str:
+    if "mp4" in mime or "m4a" in mime or "aac" in mime: return "m4a"
+    if "ogg" in mime: return "ogg"
+    if "wav" in mime: return "wav"
+    if "mpeg" in mime or "mp3" in mime: return "mp3"
+    return "webm"
+
+
+VOICE_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+
+
+async def _prepare_reply(env, user: str, unit: str, now: int, tz: int):
+    """Status + wake + due + warm for a freshly stored user message."""
+    contact = await _contact(env, unit) or {}
+    conv = await convo.load(env, user, unit, now)
+    st = convo.status(contact, conv, user, unit, now, tz)
+    warm = now - await convo.last_ai_t(env, user, unit) < 90_000
+    if st == "offline":
+        wake = convo.wake_at(contact, now, tz)
+        due = wake + (convo.reply_delay(contact, "active", warm) or 5000)
+    else:
+        wake = 0
+        due = now + (convo.reply_delay(contact, st, warm) or 5000)
+    return st, wake, due, warm
+
+
+async def _store_user_message(env, user: str, unit: str, text: str, now: int,
+                              tz: int, *, kind: str = "text",
+                              client_id: str | None = None, dur: int = 0,
+                              log: str = ""):
+    """Store a user turn and arm the reply job; returns (mid, st, wake, due)."""
+    st, wake, due, warm = await _prepare_reply(env, user, unit, now, tz)
+    mid, created = await convo.append(env, user, unit, "me", text, now,
+                                      kind=kind, client_id=client_id, dur=dur)
+    if created:
+        await convo.enqueue(env, user, unit, "reply", due,
+                            f"reply:{user}:{unit}:{mid}", {"msg_id": mid}, now)
+        await convo.bump_engagement(env, user, unit, now, warm)
+        tag = "voice" if kind == "voice" else "msg"
+        print(f"[{tag}] {user}/{unit} id={mid} status={st} due={due}"
+              + (f" {log}" if log else ""))
+    else:
+        nxt = await convo.pending_due(env, user, unit)
+        due = int(nxt["due_at"]) if nxt else 0
+    return mid, st, wake, due
+
+
 async def _load_users(env) -> dict:
     try:
         obj = await env.DATA.get("users.json")
@@ -556,26 +605,50 @@ class Default(WorkerEntrypoint):
             tz = clamp_tz(body.get("tz"))
             await _migrate(self.env, user)
             await convo.set_tz(self.env, user, tz)
-            contact = await _contact(self.env, unit) or {}
-            conv = await convo.load(self.env, user, unit, now)
-            st = convo.status(contact, conv, user, unit, now, tz)
-            warm = now - await convo.last_ai_t(self.env, user, unit) < 90_000
-            if st == "offline":
-                wake = convo.wake_at(contact, now, tz)
-                due = wake + (convo.reply_delay(contact, "active", warm) or 5000)
-            else:
-                wake = 0
-                due = now + (convo.reply_delay(contact, st, warm) or 5000)
-            mid, created = await convo.append(self.env, user, unit, "me", text, now,
-                                              client_id=client_id)
-            if created:
-                await convo.enqueue(self.env, user, unit, "reply", due,
-                                    f"reply:{user}:{unit}:{mid}", {"msg_id": mid}, now)
-                await convo.bump_engagement(self.env, user, unit, now, warm)
-                print(f"[msg] {user}/{unit} id={mid} status={st} due={due}")
-            else:
-                nxt = await convo.pending_due(self.env, user, unit)
-                due = int(nxt["due_at"]) if nxt else 0
+            mid, st, wake, due = await _store_user_message(
+                self.env, user, unit, text, now, tz, client_id=client_id)
+            return Response.json({"id": mid, "t": now, "status": st,
+                                  "wake_at": wake, "reply_due_at": due})
+
+        if request.method == "POST" and path.endswith("/voice"):
+            try:
+                body = await request.json()
+            except Exception:
+                return Response.json({"error": "请求体不是合法 JSON"}, status=400)
+            unit = body.get("unit")
+            if unit not in PERSONAS:
+                return Response.json({"error": f"unit 只收 {sorted(PERSONAS)}"}, status=400)
+            client_id = str(body.get("client_id") or "")
+            if not VOICE_ID_RE.fullmatch(client_id):
+                return Response.json({"error": "client_id 非法"}, status=400)
+            data = str(body.get("data") or "")
+            try:
+                audio = base64.b64decode(data.split(",", 1)[1])
+            except Exception:
+                return Response.json({"error": "音频格式不对"}, status=400)
+            if not audio or len(audio) > 3_000_000:
+                return Response.json({"error": "音频为空或超过 3MB"}, status=400)
+            mime = str(body.get("mime") or "audio/webm").split(";")[0].strip()[:40]
+            if not mime.startswith("audio/"):
+                mime = "audio/webm"
+            dur = max(0, min(60_000, int(body.get("dur") or 0)))
+            now = convo.now_ms()
+            tz = clamp_tz(body.get("tz"))
+            await _migrate(self.env, user)
+            await convo.set_tz(self.env, user, tz)
+            await self.env.DATA.put(f"{user}/voice/{client_id}", audio)
+            await self.env.DATA.put(f"{user}/voice/{client_id}.type", mime)
+            transcript, stt = await ai_transcribe(self.env, audio)
+            trace = [f"ai={stt}"]
+            if not transcript:
+                gtext, gstt = await groq_transcribe(audio, f"voice.{_voice_ext(mime)}", mime)
+                trace.append(f"groq={gstt}")
+                if gtext:
+                    transcript = gtext
+            text = transcript or "Voice message"
+            mid, st, wake, due = await _store_user_message(
+                self.env, user, unit, text, now, tz, kind="voice",
+                client_id=client_id, dur=dur, log=" ".join(trace))
             return Response.json({"id": mid, "t": now, "status": st,
                                   "wake_at": wake, "reply_due_at": due})
 
@@ -608,6 +681,26 @@ class Default(WorkerEntrypoint):
                 "seen": int(conv["user_seen_seq"] or 0),
                 "messages": rows,
             })
+
+        if request.method == "GET" and path.endswith("/voice"):
+            if not user:
+                return Response.json({"error": "请先登录"}, status=401)
+            unit = query.get("unit")
+            client_id = query.get("client_id") or ""
+            if unit not in PERSONAS or not VOICE_ID_RE.fullmatch(client_id):
+                return Response.json({"error": "参数非法"}, status=400)
+            try:
+                t_obj = await self.env.DATA.get(f"{user}/voice/{client_id}.type")
+                mime = (await t_obj.text()).strip() if t_obj is not None else ""
+                obj = await self.env.DATA.get(f"{user}/voice/{client_id}")
+                if obj is None:
+                    return Response.json({"error": "语音不存在"}, status=404)
+                return Response(obj.body, headers={
+                    "Content-Type": mime or "application/octet-stream",
+                    "Cache-Control": "private, max-age=86400"})
+            except Exception as e:
+                print(f"[voice] read failed: {type(e).__name__}: {str(e)[:120]}")
+                return Response.json({"error": "语音读取失败"}, status=502)
 
         if request.method == "GET" and path.endswith("/conversations"):
             if not user:
@@ -667,7 +760,14 @@ class Default(WorkerEntrypoint):
             unit = body.get("unit")
             if unit not in PERSONAS:
                 return Response.json({"error": "unit 非法"}, status=400)
+            ids = await convo.voice_ids(self.env, user, unit)
             await convo.reset(self.env, user, unit, convo.now_ms())
+            for cid in ids:
+                try:
+                    await self.env.DATA.delete(f"{user}/voice/{cid}")
+                    await self.env.DATA.delete(f"{user}/voice/{cid}.type")
+                except Exception:
+                    pass
             return Response.json({"ok": True})
 
         # ── presence ─────────────────────────────────────────────────────
