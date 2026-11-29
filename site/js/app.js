@@ -190,7 +190,7 @@ async function paintStats() {
     const fill = document.getElementById("quota-fill");
     if (fill) fill.style.width = `${Math.min(100, Math.round(((d.voice || 0) / cap) * 100))}%`;
     const cta = document.getElementById("sub-cta");
-    if (cta) cta.textContent = d.plan === "plus" ? "Cancel Plus" : "Get Plus — ¥29.9 / month";
+    if (cta) cta.textContent = d.plan === "plus" ? "Cancel Plus" : "Get Plus — ¥9.9 / month";
   } catch {}
 }
 
