@@ -1,8 +1,8 @@
-import { initChat } from "./live.js?v=20261129-14";
+import { initChat } from "./live.js?v=20261129-15";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls } from "./calls.js?v=20261114-6";
 import { initClass } from "./class.js?v=20261114-8";
-import { initMoments } from "./moments.js?v=20261129-4";
+import { initMoments } from "./moments.js?v=20261129-5";
 import { maybeShowIntro } from "./intro.js?v=7";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
@@ -121,12 +121,15 @@ function showAuth() {
 // 别让首屏干等一次 /me 往返（1-2 秒白屏）。没登录的话覆盖层随后盖上。
 async function boot() {
   loadPeople();
-  const status = await me();
-  const user = status.user || await showAuth(); // 登录/注册成了才会接资料和云镜
+  const statusP = me();
+  const refreshP = chat.refresh().catch(() => {}); // 与登录检查并行：已登录时省一个冷启动往返
+  const status = await statusP;
+  const user = status.user || await showAuth();
+  chat.setUser(user);
   paintProfile(status.user);
   paintStats();
   startHeartbeat();
-  chat.refresh();
+  if (!status.user) { await refreshP; chat.refresh(); }
 }
 
 // ── 在场：可见页每 60s /ping；退后台/关页立刻 /away。服务端据此决定
@@ -331,7 +334,7 @@ function openFromPush() {
     const p = findPersona && findPersona(unit);
     if (p) {
       history.replaceState(null, "", "/");
-      chat.open(p);
+      chat.open(p, { networkFirst: true });
       return;
     }
     if (++tries < 50) setTimeout(tryOpen, 200);
@@ -494,7 +497,7 @@ if (nudge) {
 navigator.serviceWorker?.addEventListener("message", (e) => {
   if (e.data?.kind === "open-chat" && e.data.unit) {
     const p = findPersona && findPersona(e.data.unit);
-    if (p) chat.open(p);
+    if (p) chat.open(p, { networkFirst: true });
   }
 });
 

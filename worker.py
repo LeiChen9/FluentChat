@@ -323,13 +323,23 @@ def build_token_payload(
     }
 
 
+_CONTACTS: dict[str, dict] = {}
+
+
 async def _contact(env, unit: str) -> dict | None:
+    cached = _CONTACTS.get(unit)
+    if cached is not None:
+        return cached
     try:
         res = await env.ASSETS.fetch(
             f"https://assets.local/assets/contacts/{unit.removeprefix('persona-')}/contact.json")
-        return await res.json() if res.ok else None
+        if not res.ok:
+            return None
+        val = await res.json()
     except Exception:
         return None
+    _CONTACTS[unit] = val
+    return val
 
 
 def _voice_ext(mime: str) -> str:
@@ -708,18 +718,21 @@ class Default(WorkerEntrypoint):
             await _migrate(self.env, user)
             now = convo.now_ms()
             tz = int((await convo.prefs(self.env, user))["tz_offset"])
+            units = sorted(PERSONAS)
+            convs = await convo.load_all(self.env, user, units, now)
+            unread = await convo.unread_many(self.env, user, units)
+            last = await convo.last_any_many(self.env, user, units)
             out = []
-            for unit in sorted(PERSONAS):
+            for unit in units:
                 contact = await _contact(self.env, unit) or {}
-                conv = await convo.load(self.env, user, unit, now)
+                conv = convs.get(unit) or await convo.load(self.env, user, unit, now)
                 st = convo.status(contact, conv, user, unit, now, tz)
                 out.append({
                     "unit": unit,
                     "status": st,
                     "wake_at": convo.wake_at(contact, now, tz) if st == "offline" else 0,
-                    "unread": await convo.unread(self.env, user, unit,
-                                                 int(conv["user_seen_seq"] or 0)),
-                    "last": await convo.last_any(self.env, user, unit),
+                    "unread": unread.get(unit, 0),
+                    "last": last.get(unit),
                     "typing": bool(conv["turn_id"] and int(conv["turn_expires_at"] or 0) > now),
                 })
             return Response.json({"conversations": out})

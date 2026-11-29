@@ -1,7 +1,7 @@
 // 朋友圈：global canon + 当前用户 overlay；文字、点赞、评论都在这里。
 import { el } from "./dom.js?v=1";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { fmtRowTime } from "./live.js?v=20261129-14";
+import { fmtRowTime } from "./live.js?v=20261129-15";
 
 const DEFAULT_AVATAR = "assets/npc-cat.webp";
 

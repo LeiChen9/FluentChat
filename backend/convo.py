@@ -137,8 +137,24 @@ async def ensure(env, user: str, unit: str, now: int) -> None:
 
 
 async def load(env, user: str, unit: str, now: int | None = None) -> dict:
+    row = await _first(env, "SELECT * FROM conversations WHERE user=? AND unit=?", user, unit)
+    if row is not None:
+        return row
     await ensure(env, user, unit, now or now_ms())
     return await _first(env, "SELECT * FROM conversations WHERE user=? AND unit=?", user, unit)
+
+
+async def load_all(env, user: str, units: list[str], now: int | None = None) -> dict:
+    rows = await _all(env, "SELECT * FROM conversations WHERE user=?", user)
+    have = {r["unit"]: r for r in rows}
+    missing = [u for u in units if u not in have]
+    if missing:
+        stamp = now or now_ms()
+        for u in missing:
+            await ensure(env, user, u, stamp)
+        rows = await _all(env, "SELECT * FROM conversations WHERE user=?", user)
+        have = {r["unit"]: r for r in rows}
+    return have
 
 
 async def prefs(env, user: str) -> dict:
@@ -239,11 +255,16 @@ async def last_text(env, user: str, unit: str):
         "ORDER BY id DESC LIMIT 1", user, unit)
 
 
-async def last_any(env, user: str, unit: str):
-    return await _first(env,
-        "SELECT id,role,text,t,kind,hidden,client_id FROM messages "
-        "WHERE user=? AND unit=? AND kind IN ('text','call','voice') AND hidden=0 "
-        "ORDER BY id DESC LIMIT 1", user, unit)
+async def last_any_many(env, user: str, units: list[str]) -> dict:
+    if not units:
+        return {}
+    ph = ",".join("?" * len(units))
+    rows = await _all(env,
+        f"SELECT * FROM messages WHERE id IN ("
+        f"SELECT MAX(id) FROM messages WHERE user=? AND unit IN ({ph}) "
+        f"AND kind IN ('text','call','voice') AND hidden=0 GROUP BY unit)",
+        user, *units)
+    return {r["unit"]: r for r in rows}
 
 
 async def last_ai_t(env, user: str, unit: str) -> int:
@@ -253,11 +274,17 @@ async def last_ai_t(env, user: str, unit: str) -> int:
     return int(row["t"]) if row else 0
 
 
-async def unread(env, user: str, unit: str, seen: int) -> int:
-    row = await _first(env,
-        "SELECT COUNT(*) AS n FROM messages WHERE user=? AND unit=? AND role='ai' "
-        "AND kind='text' AND hidden=0 AND id>?", user, unit, seen)
-    return int(row["n"]) if row else 0
+async def unread_many(env, user: str, units: list[str]) -> dict:
+    if not units:
+        return {}
+    ph = ",".join("?" * len(units))
+    rows = await _all(env,
+        f"SELECT m.unit AS unit, COUNT(*) AS n FROM messages m "
+        f"JOIN conversations c ON c.user=m.user AND c.unit=m.unit "
+        f"WHERE m.user=? AND m.role='ai' AND m.kind='text' AND m.hidden=0 "
+        f"AND m.id>c.user_seen_seq AND m.unit IN ({ph}) GROUP BY m.unit",
+        user, *units)
+    return {r["unit"]: int(r["n"]) for r in rows}
 
 
 async def has_messages(env, user: str) -> bool:

@@ -85,6 +85,12 @@ export function initChat({ show, back, openCall, openClass }) {
   const pendingNodes = new Map(); // client_id -> 乐观气泡 node
   const drawnIds = new Set();     // 已上屏的服务端消息 id
 
+  // 本机消息缓存：同设备秒开用。只存服务端确认过的消息，服务端永远权威。
+  const CACHE_VER = "v1";
+  const CACHE_MAX = 50;
+  let currentUser = "";
+  let unitCache = [];
+
   // 语音条录制：WebAudio 抓 PCM16@16k，前端拼 WAV 上传（避开 MediaRecorder 的
   // Safari/编码差异，Groq Whisper 对 WAV 最稳）。
   const REC_RATE = 16000;
@@ -218,6 +224,44 @@ export function initChat({ show, back, openCall, openClass }) {
   function setReady(on) { ready = on; callBtn.disabled = on; }
   function showStatus() {
     if (unit && !typingEl) setChatState(STATUS_LABEL[statusMap.get(unit.id)] || "");
+  }
+
+  // 本地缓存：key 按账号隔离；只存 id 已确认的消息，按 id 只增不删。
+  function cacheKey(unitId) {
+    return `fluentchat:cache:${CACHE_VER}:${currentUser}:${unitId}`;
+  }
+  function loadCache(unitId) {
+    if (!currentUser || !unitId) return [];
+    try {
+      const arr = JSON.parse(localStorage.getItem(cacheKey(unitId)) || "[]");
+      return Array.isArray(arr) ? arr : [];
+    } catch { return []; }
+  }
+  function saveCache(unitId) {
+    if (!currentUser || !unitId) return;
+    try { localStorage.setItem(cacheKey(unitId), JSON.stringify(unitCache.slice(-CACHE_MAX))); } catch {}
+  }
+  function remember(rows) {
+    if (!unit || !currentUser || !rows?.length) return;
+    const map = new Map(unitCache.map((m) => [m.id, m]));
+    for (const m of rows) if (m && m.id && !m.hidden) map.set(m.id, m);
+    unitCache = [...map.values()].sort((a, b) => a.id - b.id).slice(-CACHE_MAX);
+    saveCache(unit.id);
+  }
+  // 换号/登出时清掉别的账号缓存，避免串数据。
+  function setUser(u) {
+    const next = u || "";
+    if (next === currentUser) return;
+    currentUser = next;
+    try {
+      const drop = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith("fluentchat:cache:")
+            && !k.startsWith(`fluentchat:cache:${CACHE_VER}:${next}:`)) drop.push(k);
+      }
+      for (const k of drop) localStorage.removeItem(k);
+    } catch {}
   }
 
   // 微信式：点麦克风 → 输入栏整条换成「按住 说话」；点键盘切回文字
@@ -431,6 +475,7 @@ export function initChat({ show, back, openCall, openClass }) {
           if (m.id > lastId) lastId = m.id;
           render(m);
         }
+        remember(data.messages);
         scrollDown();
       }
       updateHeader(data);
@@ -440,14 +485,17 @@ export function initChat({ show, back, openCall, openClass }) {
   }
 
   // ── 打开 / 关闭 ──────────────────────────────────────────────────────
-  async function openChat(u) {
-    if (unit === u) { show?.(); return; }
+  // 普通打开：先用本机缓存秒出历史，再拉服务端按 id 合并（服务端权威）。
+  // 通知打开（networkFirst）：不铺旧缓存，等这一次拉取回来再画，保证通知那条一定在。
+  async function openChat(u, opts = {}) {
+    if (unit === u) { show?.(); if (opts.networkFirst) poll(); return; }
     teardown();
     const seq = ++openSeq;
     unit = u;
     lastId = 0;
     lastSeenSent = 0;
     pendingNodes.clear();
+    unitCache = opts.networkFirst ? [] : loadCache(u.id);
 
     avImg.src = u.avatar;
     avImg.style.removeProperty("--fx");
@@ -457,8 +505,15 @@ export function initChat({ show, back, openCall, openClass }) {
     callAv.style.removeProperty("--av");
     nameEl.textContent = u.name;
     callSaid.textContent = "";
-    setChatState("…");
+    setChatState(opts.networkFirst ? "…" : (statusMap.get(u.id) ? STATUS_LABEL[statusMap.get(u.id)] : "…"));
     setReady(false);
+
+    if (unitCache.length) {
+      for (const m of unitCache) render(m);
+      lastId = unitCache[unitCache.length - 1].id || 0;
+      show?.();
+      scrollDown(true);
+    }
 
     try {
       const res = await fetch(`/conversation?unit=${encodeURIComponent(u.id)}&limit=50`);
@@ -466,8 +521,9 @@ export function initChat({ show, back, openCall, openClass }) {
       if (res.ok) {
         const data = await res.json();
         if (seq !== openSeq) return;
-        lastId = data.cursor || 0;
         for (const m of data.messages || []) render(m);
+        remember(data.messages || []);
+        if ((data.cursor || 0) > lastId) lastId = data.cursor;
         updateHeader(data);
         if (document.visibilityState === "visible" && lastId) seen(lastId);
       }
@@ -499,6 +555,7 @@ export function initChat({ show, back, openCall, openClass }) {
     hideTyping();
     pendingNodes.clear();
     drawnIds.clear();
+    unitCache = [];
     lastId = 0;
     lastSeenSent = 0;
     lastStamp = null;
@@ -1159,5 +1216,6 @@ export function initChat({ show, back, openCall, openClass }) {
     refreshStatuses: refresh,
     open: openChat,
     openClassCall,
+    setUser,
   };
 }
