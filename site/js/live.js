@@ -48,7 +48,6 @@ export function initChat({ show, back, openCall, openClass }) {
   const micNudge = document.getElementById("mic-nudge");
   const micEnable = document.getElementById("mic-enable");
   const micClose = document.getElementById("mic-close");
-  const resetBtn = document.getElementById("chat-reset");
 
   const callBox = document.getElementById("call");
   const callAv = document.getElementById("call-av");
@@ -226,6 +225,7 @@ export function initChat({ show, back, openCall, openClass }) {
     if (recActive) return;
     voiceMode = on;
     bar.classList.toggle("is-voice", on);
+    voiceBtn?.setAttribute("aria-pressed", on ? "true" : "false");
     if (holdBtn) holdBtn.hidden = !on;
     if (on) input.blur();
     else input.focus();
@@ -554,19 +554,6 @@ export function initChat({ show, back, openCall, openClass }) {
     pendingNodes.set(clientId, node);
     try { await postMessage(unit, node.textContent, clientId, node); }
     catch (e) { node.classList.add("msg--fail"); setChatState(e.message || "Send failed"); }
-  }
-
-  async function resetChat() {
-    const u = unit;
-    if (!u) return;
-    if (!confirm("Clear this chat? The history can't be recovered.")) return;
-    await fetch("/reset", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: u.id }),
-    }).catch(() => {});
-    teardown();
-    openChat(u);
   }
 
   // ── AudioContext ─────────────────────────────────────────────────────
@@ -1090,7 +1077,6 @@ export function initChat({ show, back, openCall, openClass }) {
   backBtn.addEventListener("click", () => back?.());
   callBtn.addEventListener("click", () => startCall());
   callEnd.addEventListener("click", hangUp);
-  resetBtn.addEventListener("click", resetChat);
 
   voiceBtn?.addEventListener("click", () => { if (mode !== "text") return; setVoiceMode(!voiceMode); });
 
@@ -1103,8 +1089,8 @@ export function initChat({ show, back, openCall, openClass }) {
 
   if (holdBtn) {
     holdBtn.addEventListener("pointerdown", (e) => {
-      if (mode !== "text" || !unit || recActive) return;
       e.preventDefault();
+      if (mode !== "text" || !unit || recActive) return;
       recHeld = true;
       recStartY = e.clientY;
       try { holdBtn.setPointerCapture(e.pointerId); } catch {}

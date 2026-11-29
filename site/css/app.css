@@ -49,7 +49,16 @@ body {
   overscroll-behavior: none;
 }
 
-button { font: inherit; color: inherit; }
+/* 按钮一律不参与文字选择/长按菜单：iOS 上长按「按住说话」等按钮
+   否则会弹放大镜和文字选择 */
+button {
+  font: inherit;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
 
 /* ── 登录/注册覆盖层：占满全屏，卡片居中。
    选择器挂 :not([hidden])：光靠 hidden 属性压不住这里的 display:grid
@@ -259,8 +268,6 @@ button { font: inherit; color: inherit; }
   background: none;
   color: var(--ink-3);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-touch-callout: none;
 }
 
 .tab svg {
@@ -379,9 +386,13 @@ button { font: inherit; color: inherit; }
   position: relative;
   flex: 0 0 auto;
   width: 48px; height: 48px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
   overflow: hidden;
   background: var(--av, var(--glow));
+  -webkit-appearance: none;
+  appearance: none;
 }
 #me-avatar { cursor: pointer; } /* 只有头像圆圈自己才开选图器 */
 .avatar img {
@@ -438,8 +449,6 @@ button { font: inherit; color: inherit; }
   background: none;
   color: var(--accent);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-touch-callout: none;
 }
 .chat-back svg { width: 22px; height: 22px; }
 .chat-back:active { background: rgba(71, 112, 63, .1); }
@@ -471,21 +480,19 @@ button { font: inherit; color: inherit; }
   white-space: nowrap;
 }
 
-/* 清空对话：header 右侧，和返回键同规格 */
-.chat-reset {
+/* 通话键：header 右上，和返回键同规格（微信/WhatsApp 都放顶栏） */
+.chat-call {
   flex: 0 0 auto;
-  margin-left: auto;
   width: 36px; height: 36px;
   display: grid; place-items: center;
   padding: 0; border: 0; border-radius: 50%;
   background: none;
   color: var(--accent);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-touch-callout: none;
 }
-.chat-reset svg { width: 20px; height: 20px; }
-.chat-reset:active { background: rgba(71, 112, 63, .1); }
+.chat-call svg { width: 20px; height: 20px; }
+.chat-call:active { background: rgba(71, 112, 63, .1); }
+.chat-call:disabled { opacity: .34; cursor: default; }
 
 .chat-body {
   flex: 1 1 auto;
@@ -677,20 +684,32 @@ button { font: inherit; color: inherit; }
   border-top: 0.5px solid var(--hairline);
 }
 
-.chat-input {
+/* 输入井：输入框和「按住说话」共用一块，切换时不跳 */
+.chat-well {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+}
+
+/* 输入井的两种形态：文字输入框 / 按住说话，外观一致 */
+.chat-input,
+.chat-hold {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 40px;
-  max-height: 40vh;
-  padding: 9px 15px;
   border: 0.5px solid var(--hairline);
   border-radius: 20px;
   background: var(--bg);
+  color: var(--ink);
+}
+.chat-input {
+  max-height: 40vh;
+  padding: 9px 15px;
   font: inherit;
   /* 16px 起：再小 iOS 聚焦会把页面放大 */
   font-size: 16px;
   line-height: 20px;
-  color: var(--ink);
   outline: none;
   resize: none;
   overflow-y: auto;
@@ -699,69 +718,65 @@ button { font: inherit; color: inherit; }
 .chat-input::placeholder { color: var(--ink-3); }
 .chat-input:disabled { opacity: .55; }
 
-.chat-send {
-  flex: 0 0 auto;
-  padding: 10px 17px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.chat-send:disabled { opacity: .38; cursor: default; }
-.chat-send:not(:disabled):active { opacity: .78; }
-
-/* 打电话键：并排放在输入框左边，一条栏里两件事都能干 */
-.chat-bar .chat-call,
-.chat-bar .chat-voice {
+/* 发送 + 语音切换：同尺寸圆钮，只差图标和底色 */
+.chat-send,
+.chat-voice {
   flex: 0 0 auto;
   width: 40px; height: 40px;
   margin-bottom: 1px;
   display: grid; place-items: center;
   padding: 0;
-  border: 0.5px solid var(--hairline);
   border-radius: 50%;
-  background: var(--bg);
-  color: var(--accent);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-touch-callout: none;
 }
-.chat-bar .chat-call svg,
-.chat-bar .chat-voice svg { width: 21px; height: 21px; }
-.chat-bar .chat-call:disabled { opacity: .34; cursor: default; }
-.chat-bar .chat-call:not(:disabled):active { background: var(--glow); border-color: transparent; }
-.chat-bar .chat-voice { color: var(--ink-2); }
-.chat-bar .chat-voice .ico-kbd { display: none; }
+.chat-send {
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+  transition: opacity 160ms var(--soft);
+}
+.chat-send svg { width: 20px; height: 20px; }
+.chat-send:disabled {
+  background: rgba(62, 54, 46, 0.10);
+  color: var(--ink-3);
+  cursor: default;
+  pointer-events: none;
+}
+.chat-send:not(:disabled):active { opacity: .78; }
+
+.chat-voice {
+  border: 0.5px solid var(--hairline);
+  background: var(--bg);
+  color: var(--ink-2);
+}
+.chat-voice svg { width: 21px; height: 21px; }
+.chat-voice .ico-kbd { display: none; }
+.chat-bar.is-voice .chat-voice { color: var(--accent); }
 .chat-bar.is-voice .chat-voice .ico-mic { display: none; }
 .chat-bar.is-voice .chat-voice .ico-kbd { display: block; }
 .chat-bar.is-voice .chat-input,
 .chat-bar.is-voice .chat-send { display: none; }
 
-/* 语音模式下的整条「按住说话」键 */
+/* 语音模式下的整条「按住说话」键（在输入井里） */
 .chat-hold {
-  flex: 1 1 auto;
-  min-height: 40px;
-  margin-bottom: 1px;
   padding: 0 16px;
-  border: 0.5px solid var(--hairline);
-  border-radius: 20px;
-  background: var(--bg);
-  color: var(--ink);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-  -webkit-tap-highlight-color: transparent;
 }
 .chat-hold[hidden] { display: none; }
 .chat-hold.is-recording { background: var(--glow); border-color: transparent; }
+
+/* 键盘可见焦点：圆钮 + 按住说话统一描边 */
+.chat-back:focus-visible,
+.chat-call:focus-visible,
+.chat-voice:focus-visible,
+.chat-send:focus-visible,
+.chat-hold:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 
 /* 录音浮层：明确告诉用户正在录音 */
 .rec:not([hidden]) {
@@ -862,8 +877,6 @@ button { font: inherit; color: inherit; }
   background: #c4503a;
   color: #fff;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  -webkit-touch-callout: none;
   transition: transform 220ms var(--spring);
 }
 .call__end svg { width: 28px; height: 28px; transform: rotate(135deg); }
@@ -913,7 +926,6 @@ button { font: inherit; color: inherit; }
   border-radius: 14px;
   text-align: left;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
   transition: background 180ms var(--soft);
 }
 
@@ -1032,7 +1044,6 @@ button { font: inherit; color: inherit; }
   padding: 14px;
   text-align: left;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
   transition: background 180ms var(--soft), transform 180ms var(--spring);
 }
 .class-topic:active { background: var(--glow); transform: scale(0.99); }
@@ -1299,7 +1310,6 @@ button { font: inherit; color: inherit; }
   color: #fff;
   cursor: pointer;
   box-shadow: 0 10px 24px rgba(138, 90, 18, 0.24);
-  -webkit-tap-highlight-color: transparent;
   transition: transform 160ms var(--spring);
 }
 
@@ -1496,7 +1506,6 @@ button { font: inherit; color: inherit; }
   background: none;
   text-align: left;
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 .me-row:active { background: rgba(62, 54, 46, 0.05); }
 .me-row + .me-row { border-top: 0.5px solid var(--hairline); }

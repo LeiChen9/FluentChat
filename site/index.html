@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261129-8">
+<link rel="stylesheet" href="css/app.css?v=20261129-14">
 </head>
 <body>
 <div class="app">
@@ -140,10 +140,10 @@
           <i id="chat-state">Connecting…</i>
         </span>
 
-        <!-- 清空本次对话：本地历史 + 拆线重连（模型记忆一起清） -->
-        <button class="chat-reset" id="chat-reset" type="button" aria-label="Clear this chat">
+        <!-- 打电话：顶栏右上，和返回键同规格（微信/WhatsApp 都放这） -->
+        <button class="chat-call" id="chat-call" type="button" aria-label="Start a call" disabled>
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M4.5 7h15M9.7 7V5.4c0-.66.54-1.2 1.2-1.2h2.2c.66 0 1.2.54 1.2 1.2V7m2.9 0-.66 11.05c-.05.84-.75 1.5-1.6 1.5H9.26c-.85 0-1.55-.66-1.6-1.5L7 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M6.8 3.6c.6-.6 1.6-.6 2.2 0l2 2c.6.6.6 1.6 0 2.2l-1.2 1.2c.9 1.7 2.3 3.1 4 4l1.2-1.2c.6-.6 1.6-.6 2.2 0l2 2c.6.6.6 1.6 0 2.2l-1.3 1.3c-.8.8-2 1.1-3.1.7C9.5 16.6 6.2 13.3 4 8.6c-.4-1.1-.1-2.3.7-3.1l2.1-1.9Z" fill="currentColor"/>
           </svg>
         </button>
       </header>
@@ -153,27 +153,29 @@
         <!-- 气泡 / 复盘卡片由 live.js 注入 -->
       </div>
 
-      <!-- 底下这一条：左边打电话，右边文字输入 -->
+      <!-- 底下这一条（微信式）：左语音切换，中间输入井，右发送 -->
       <form class="chat-bar" id="chat-bar" autocomplete="off">
-        <button class="chat-call" id="chat-call" type="button" aria-label="Start a call" disabled>
-          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M6.8 3.6c.6-.6 1.6-.6 2.2 0l2 2c.6.6.6 1.6 0 2.2l-1.2 1.2c.9 1.7 2.3 3.1 4 4l1.2-1.2c.6-.6 1.6-.6 2.2 0l2 2c.6.6.6 1.6 0 2.2l-1.3 1.3c-.8.8-2 1.1-3.1.7C9.5 16.6 6.2 13.3 4 8.6c-.4-1.1-.1-2.3.7-3.1l2.1-1.9Z" fill="currentColor"/>
-          </svg>
-        </button>
-        <button class="chat-voice" id="chat-voice" type="button" aria-label="Switch to voice">
+        <button class="chat-voice" id="chat-voice" type="button" aria-label="Switch to voice" aria-pressed="false">
           <svg class="ico-mic" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="9" y="3.5" width="6" height="10.5" rx="3" fill="currentColor"/>
-            <path d="M6 11a6 6 0 0 0 12 0M12 17v3.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="4.6" cy="12" r="1.7" fill="currentColor"/>
+            <path d="M8.6 8.7a5 5 0 0 1 0 6.6M12 6a9 9 0 0 1 0 12M15.4 3.3a13 13 0 0 1 0 17.4"
+                  stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <svg class="ico-kbd" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <rect x="3.5" y="6.5" width="17" height="11" rx="2.5" stroke="currentColor" stroke-width="1.7"/>
             <path d="M7 10h.01M10.5 10h.01M14 10h.01M17.5 10h.01M7.5 13.5h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
           </svg>
         </button>
-        <textarea class="chat-input" id="chat-input" rows="1" placeholder="Message…"
-                  enterkeyhint="send" autocomplete="off" aria-label="Message"></textarea>
-        <button class="chat-hold" id="chat-hold" type="button" hidden>Hold to talk</button>
-        <button class="chat-send" id="chat-send" type="submit" disabled>Send</button>
+        <div class="chat-well">
+          <textarea class="chat-input" id="chat-input" rows="1" placeholder="Message…"
+                    enterkeyhint="send" autocomplete="off" aria-label="Message"></textarea>
+          <button class="chat-hold" id="chat-hold" type="button" hidden>Hold to talk</button>
+        </div>
+        <button class="chat-send" id="chat-send" type="submit" aria-label="Send" disabled>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M4.3 11.4 19.2 4.9c.9-.4 1.8.5 1.4 1.4l-6.5 14.9c-.4.9-1.7.9-2 0l-2-5.2-5.2-2c-.9-.4-.9-1.6 0-2Z" fill="currentColor"/>
+          </svg>
+        </button>
       </form>
 
       <!-- 录音浮层：按住说话时盖住页面，明确「正在录音」 -->
@@ -220,7 +222,9 @@
 
       <!-- 头像区：无卡片，直接铺在背景上 -->
       <div class="me-profile">
-        <span class="avatar me-avatar" id="me-avatar"><img src="" alt="" hidden></span>
+        <button class="avatar me-avatar" id="me-avatar" type="button" aria-label="Change profile photo">
+          <img src="" alt="" hidden>
+        </button>
         <span class="me-profile__id">
           <b id="me-user">…</b>
           <i>Learning English with Leo &amp; friends</i>
@@ -366,6 +370,6 @@
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261129-13"></script>
+<script type="module" src="js/app.js?v=20261129-17"></script>
 </body>
 </html>
