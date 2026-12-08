@@ -521,11 +521,19 @@ export function initChat({ show, back, openCall, openClass }) {
       if (res.ok) {
         const data = await res.json();
         if (seq !== openSeq) return;
-        for (const m of data.messages || []) render(m);
-        remember(data.messages || []);
-        if ((data.cursor || 0) > lastId) lastId = data.cursor;
+        const rows = data.messages || [];
+        if (!rows.length && unitCache.length) {
+          unitCache = [];
+          body.innerHTML = "";
+          lastId = 0;
+          try { localStorage.removeItem(cacheKey(u.id)); } catch {}
+        } else {
+          for (const m of rows) render(m);
+          remember(rows);
+          if ((data.cursor || 0) > lastId) lastId = data.cursor;
+          if (document.visibilityState === "visible" && lastId) seen(lastId);
+        }
         updateHeader(data);
-        if (document.visibilityState === "visible" && lastId) seen(lastId);
       }
     } catch {}
     show?.();

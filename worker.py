@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 from workers import Response, WorkerEntrypoint, fetch as js_fetch
 from workers import wait_until
 from workers.asgi import run_in_background
-from backend import auth, cloud_npc, convo, life, moments
+from backend import auth, cloud_npc, convo, learner, life, moments
 from backend.common import (ENDPOINTS, _load_subs, _save_subs, ai_transcribe,
                             bind_worker_env, env_key,
                             groq_transcribe, run_chain, vapid_pubkey)
@@ -28,10 +28,12 @@ from backend.config import (AUTH_TOKENS_URL, HEAVY_USERS_PER_TICK,
 
 def to_messages(unit: str, history: list[dict], tz_offset: int = DEFAULT_TZ_OFFSET,
                 life_state: dict | None = None,
-                contact: dict | None = None, canon: str = "") -> list[dict]:
+                contact: dict | None = None, canon: str = "",
+                learner_state: dict | None = None) -> list[dict]:
     """NPC only: persona prompt + life + time sense; history as user/assistant."""
     ctx = build_time_context(history, tz_offset)
-    sys_text = (_persona_system(unit, tz_offset, ctx['header'], life_state, contact, canon)
+    sys_text = (_persona_system(unit, tz_offset, ctx['header'], life_state, contact,
+                               canon, learner_state)
                 + "\n\n" + read_prompt('chat_json'))
     msgs = [{"role": "system", "content": sys_text}]
     if not history:
@@ -50,13 +52,15 @@ def read_prompt(name: str) -> str:
 
 def _persona_system(unit: str, tz_offset: int, header: str,
                     life_state: dict | None, contact: dict | None,
-                    canon: str = "") -> str:
+                    canon: str = "", learner_state: dict | None = None) -> str:
     blocks = [read_prompt('text_style'), read_prompt(unit)]
     if life_state is not None:
         blocks.append(life.render(life_state, contact or {},
                                   cloud_npc.now_ms(), tz_offset))
     if canon:
         blocks.append(canon)
+    if learner_state is not None:
+        blocks.append(learner.render(learner_state))
     blocks.append(header)
     return "\n\n".join(blocks)
 
@@ -250,12 +254,14 @@ def build_system_instruction(
     tz_offset: int = DEFAULT_TZ_OFFSET,
     life_state: dict | None = None, contact: dict | None = None,
     practice: bool = False, canon: str = "",
+    learner_state: dict | None = None,
 ) -> str:
     history = history or []
     base_name = "base-ch2.md" if unit in ("unit-07", "unit-08", "unit-09", "unit-10", "unit-11", "unit-12") else "base.md"
     if unit in PERSONAS:
         ctx = build_time_context(history, tz_offset)
-        text = _persona_system(unit, tz_offset, ctx['header'], life_state, contact, canon)
+        text = _persona_system(unit, tz_offset, ctx['header'], life_state, contact,
+                               canon, learner_state)
         dated = ctx["history"]
     else:
         parts = [read_prompt(base_name)]
@@ -296,6 +302,7 @@ def build_token_payload(
     tz_offset: int = DEFAULT_TZ_OFFSET,
     life_state: dict | None = None, contact: dict | None = None,
     practice: bool = False, voice: str | None = None, canon: str = "",
+    learner_state: dict | None = None,
 ) -> dict:
     return {
         "uses": 1,
@@ -304,7 +311,8 @@ def build_token_payload(
             "systemInstruction": {
                 "parts": [
                     {"text": build_system_instruction(unit, history, tz_offset,
-                                                      life_state, contact, practice, canon)}
+                                                      life_state, contact, practice,
+                                                      canon, learner_state)}
                 ]
             },
             "generationConfig": {
@@ -379,6 +387,8 @@ async def _store_user_message(env, user: str, unit: str, text: str, now: int,
     if created:
         await convo.enqueue(env, user, unit, "reply", due,
                             f"reply:{user}:{unit}:{mid}", {"msg_id": mid}, now)
+        await convo.ensure_job(env, user, "", "level_tick",
+                               f"ltick:{user}", now, now)
         await convo.bump_engagement(env, user, unit, now, warm)
         tag = "voice" if kind == "voice" else "msg"
         print(f"[{tag}] {user}/{unit} id={mid} status={st} due={due}"
@@ -397,6 +407,19 @@ async def _load_users(env) -> dict:
         print(f"[cron] users.json read failed: {type(e).__name__}: {e}")
         users = {}
     return users if isinstance(users, dict) else {}
+
+
+async def _simplify_reply(reply: str, allow) -> str:
+    """把一句超纲的话用小学词表重写；失败返回空，调用方保留原句。"""
+    system = (read_prompt("simplify") + "\n\nAllowed words:\n"
+              + " ".join(sorted(allow)))
+    try:
+        out = await run_chain([{"role": "system", "content": system},
+                               {"role": "user", "content": reply}])
+        return (out.get("content") or "").strip()
+    except Exception as e:
+        print(f"[simplify] failed: {type(e).__name__}: {str(e)[:120]}")
+        return ""
 
 
 async def _migrate(env, user: str) -> None:
@@ -807,11 +830,12 @@ class Default(WorkerEntrypoint):
                 history = _rows_to_hist(await convo.recent(self.env, user, unit, 30))
             else:
                 history = [] if practice else sanitize_history(body.get("history"))
-            life_state, contact = None, None
+            life_state, contact, learned = None, None, None
             if unit in PERSONAS:
                 contact = await _contact(self.env, unit) or {}
                 life_state = life.settle(await life.load(self.env, user, unit),
                                          contact, cloud_npc.now_ms(), tz_offset)
+                learned = await learner.load(self.env, user) if user else None
             try:
                 resp = await js_fetch(
                     AUTH_TOKENS_URL,
@@ -822,7 +846,8 @@ class Default(WorkerEntrypoint):
                         unit, history, tz_offset, life_state, contact, practice,
                         VOICE_BY_ID["persona-Fiona"] if practice else None,
                         canon=(await moments.canon_context(self.env, unit)
-                               if unit in PERSONAS else ""))),
+                               if unit in PERSONAS else ""),
+                        learner_state=learned)),
                 )
                 if resp.status != 200:
                     detail = await resp.text()
@@ -1039,6 +1064,8 @@ class Default(WorkerEntrypoint):
                 await self._proactive_job(env, job)
             elif kind == "life_day":
                 await self._life_job(env, job)
+            elif kind == "level_tick":
+                await self._level_job(env, job)
             elif kind == "moment_react":
                 await self._moment_react_job(env, job)
             elif kind == "moment_reply":
@@ -1094,6 +1121,26 @@ class Default(WorkerEntrypoint):
         nxt = life.next_midnight_ms(now, tz) + int(random.random() * 30 * 60_000)
         await convo.reschedule(env, job["id"], nxt, now)
 
+    async def _level_job(self, env, job: dict) -> None:
+        now = convo.now_ms()
+        user = job["user"]
+        state = await learner.load(env, user)
+        rows = await convo.recent_user_all(env, user, 20)
+        if learner.new_since(rows, state["last_id"]) < learner.MIN_NEW:
+            await convo.finish(env, job["id"], now)
+            return
+        try:
+            out = await run_chain(learner.analyzer_messages(rows))
+            parsed = learner.parse(out.get("content") or "")
+            last_id = max(int(r["id"]) for r in rows)
+            state = learner.apply(state, parsed, last_id, now)
+            await learner.save(env, user, state)
+            print(f"[learner] {user} band={state['band']} conf={state['conf']} "
+                  f"recycle={len(state['recycle'])}")
+        except Exception as e:
+            print(f"[learner] {user} analyze failed: {type(e).__name__}: {str(e)[:120]}")
+        await convo.finish(env, job["id"], now)
+
     async def _moment_react_job(self, env, job: dict) -> None:
         user, unit = job["user"], job["unit"]
         contact, tz = await self._ctx(env, user, unit)
@@ -1145,7 +1192,8 @@ class Default(WorkerEntrypoint):
             hist = _rows_to_hist(await convo.recent(env, user, unit, 30))
             lif = life.settle(await life.load(env, user, unit), contact, now, tz)
             canon = await moments.canon_context(env, unit)
-            msgs = to_messages(unit, hist, tz, lif, contact, canon)
+            learned = await learner.load(env, user)
+            msgs = to_messages(unit, hist, tz, lif, contact, canon, learned)
             if kind == "proactive":
                 try:
                     unans = int(json.loads(job.get("payload") or "{}").get("unans") or 0)
@@ -1156,7 +1204,18 @@ class Default(WorkerEntrypoint):
             elif kind == "burst":
                 msgs.append({"role": "user", "content": BURST_REQ})
             out = await run_chain(msgs)
-            parts = split_reply(unit, out.get("content") or "")
+            parsed = parse_chat(out.get("content") or "")
+            allow = learner.allow_for(learned["band"])
+            if allow and parsed["reply"]:
+                bad = learner.off_list(parsed["reply"], allow)
+                if bad:
+                    simple = await _simplify_reply(parsed["reply"], allow)
+                    if simple:
+                        parsed["reply"] = simple
+                        print(f"[simplify] {user}/{unit} band={learned['band']} "
+                              f"out={bad[:4]}")
+            parts = split_reply(unit, json.dumps(
+                {"reply": parsed["reply"], "energy": parsed["energy"]}))
             if not parts:
                 raise RuntimeError("empty reply")
             if kind == "proactive" and len(parts) > 1:

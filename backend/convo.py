@@ -236,6 +236,15 @@ async def recent(env, user: str, unit: str, limit: int = 30) -> list:
     return list(reversed(rows))
 
 
+async def recent_user_all(env, user: str, limit: int = 20) -> list:
+    """学习者水平估计用：该用户跨所有 persona 的最近发言。"""
+    rows = await _all(env,
+        "SELECT id,unit,text,t,kind FROM messages "
+        "WHERE user=? AND role='me' AND kind IN ('text','voice') AND hidden=0 "
+        "ORDER BY id DESC LIMIT ?", user, limit)
+    return list(reversed(rows))
+
+
 async def tail(env, user: str, unit: str, after: int = 0, limit: int = 50) -> list:
     if after:
         return await _all(env,
