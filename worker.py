@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 from workers import Response, WorkerEntrypoint, fetch as js_fetch
 from workers import wait_until
 from workers.asgi import run_in_background
-from backend import auth, cloud_npc, convo, learner, life, moments
+from backend import auth, classwork, cloud_npc, convo, learner, life, moments
 from backend.common import (ENDPOINTS, _load_subs, _save_subs, ai_transcribe,
                             bind_worker_env, env_key,
                             groq_transcribe, run_chain, vapid_pubkey)
@@ -238,14 +238,18 @@ def clean_review(data) -> dict:
     }
 
 
-def call_review_messages(turns: list[dict]) -> list[dict]:
+def call_review_messages(turns: list[dict], prior: str = "") -> list[dict]:
     lines = [
         f"[{i}] {'用户' if t['who'] == 'me' else 'NPC'}：{t['text']}"
         for i, t in enumerate(turns)
     ]
+    body = "# 通话转写\n" + "\n".join(lines)
+    if prior:
+        body += ("\n\n# 上次的练习重点\n" + prior +
+                 "\n如果这次转写里体现了这一点，在 overall 或 improve 里点一句；没体现就别硬提。")
     return [
         {"role": "system", "content": read_prompt("call_review")},
-        {"role": "user", "content": "# 通话转写\n" + "\n".join(lines)},
+        {"role": "user", "content": body},
     ]
 
 
@@ -255,6 +259,7 @@ def build_system_instruction(
     life_state: dict | None = None, contact: dict | None = None,
     practice: bool = False, canon: str = "",
     learner_state: dict | None = None,
+    class_note: str = "",
 ) -> str:
     history = history or []
     base_name = "base-ch2.md" if unit in ("unit-07", "unit-08", "unit-09", "unit-10", "unit-11", "unit-12") else "base.md"
@@ -268,6 +273,8 @@ def build_system_instruction(
         if practice:
             parts.append(read_prompt("fiona_class"))
         parts.append(read_prompt(f"{unit}.md"))
+        if practice and class_note:
+            parts.append("# 上次课堂\n" + class_note)
         text = "\n\n".join(parts)
         dated = [{"who": h["who"], "text": h["text"], "prefix": ""} for h in history]
     if not history:
@@ -303,6 +310,7 @@ def build_token_payload(
     life_state: dict | None = None, contact: dict | None = None,
     practice: bool = False, voice: str | None = None, canon: str = "",
     learner_state: dict | None = None,
+    class_note: str = "",
 ) -> dict:
     return {
         "uses": 1,
@@ -312,7 +320,8 @@ def build_token_payload(
                 "parts": [
                     {"text": build_system_instruction(unit, history, tz_offset,
                                                       life_state, contact, practice,
-                                                      canon, learner_state)}
+                                                      canon, learner_state,
+                                                      class_note)}
                 ]
             },
             "generationConfig": {
@@ -518,14 +527,19 @@ class Default(WorkerEntrypoint):
         if request.method == "GET" and path.endswith("/practice/plan"):
             if not user:
                 return Response.json({"error": "请先登录"}, status=401)
+            done = await classwork.load(self.env, user) or {}
+            last_unit, _ = classwork.last(done)
             return Response.json({
                 "intro": CLASS_INTRO,
+                "last": {"unit": last_unit,
+                         "title": UNIT_LESSONS.get(last_unit, {}).get("title", "")},
                 "units": [
                     {
                         "id": uid,
                         "chapter": lesson["chapter"],
                         "title": lesson["title"],
                         "can_do": lesson["can_do"],
+                        "n": int((done.get(uid) or {}).get("n", 0)),
                         "lesson": {
                             key: lesson[key]
                             for key in ("scene", "outcomes", "questions",
@@ -836,6 +850,21 @@ class Default(WorkerEntrypoint):
                 life_state = life.settle(await life.load(self.env, user, unit),
                                          contact, cloud_npc.now_ms(), tz_offset)
                 learned = await learner.load(self.env, user) if user else None
+            class_note = ""
+            if practice and user:
+                data = await classwork.load(self.env, user) or {}
+                rec = data.get(unit) if isinstance(data.get(unit), dict) else {}
+                n = int(rec.get("n") or 0)
+                lu, lr = classwork.last(data)
+                if lu:
+                    title = UNIT_LESSONS.get(lu, {}).get("title", "")
+                    focus = (lr.get("focus") or "").strip()
+                    class_note = f"上次课堂是「{title}」。" + (
+                        f"上次想练：{focus}。" if focus else "")
+                    class_note += "开场自然提一句上次，别重念开场白，也别重新自我介绍。"
+                if n >= 1:
+                    class_note += (f"这是用户第 {n + 1} 次上这个话题：同一个场景和目标，"
+                                   "少给提示、多问一个更难的问题，别从头讲。")
             try:
                 resp = await js_fetch(
                     AUTH_TOKENS_URL,
@@ -847,7 +876,8 @@ class Default(WorkerEntrypoint):
                         VOICE_BY_ID["persona-Fiona"] if practice else None,
                         canon=(await moments.canon_context(self.env, unit)
                                if unit in PERSONAS else ""),
-                        learner_state=learned)),
+                        learner_state=learned,
+                        class_note=class_note)),
                 )
                 if resp.status != 200:
                     detail = await resp.text()
@@ -873,8 +903,11 @@ class Default(WorkerEntrypoint):
             turns = clean_call_turns(body.get("turns"))
             if not any(t["who"] == "me" for t in turns):
                 return Response.json({"error": "没有可点评的用户发言"}, status=400)
+            prior = ""
+            if unit in UNITS:
+                prior = classwork.last(await classwork.load(self.env, user))[1].get("focus", "")
             try:
-                out = await run_chain(call_review_messages(turns))
+                out = await run_chain(call_review_messages(turns, prior))
             except RuntimeError as e:
                 return Response.json({"error": str(e)}, status=502)
             raw = out.get("content", "")
@@ -883,13 +916,26 @@ class Default(WorkerEntrypoint):
             except ValueError as e:
                 print(f"call review parse failure unit={unit}: {e} raw={raw[:300]!r}")
                 return Response.json({"error": "点评结果解析失败"}, status=502)
+            if unit in UNITS:
+                await classwork.mark(self.env, user, unit, convo.now_ms(),
+                                     focus="；".join(review.get("focus") or []))
             return Response.json(review)
 
         # ── profile ──────────────────────────────────────────────────────
         if request.method == "GET" and path.endswith("/me/stats"):
             if not user:
                 return Response.json({"error": "请先登录"}, status=401)
-            return Response.json(await convo.stats(self.env, user))
+            stats = await convo.stats(self.env, user)
+            cls = await classwork.load(self.env, user) or {}
+            done = [u for u in UNIT_LESSONS if u in cls]
+            stats["abilities"] = [UNIT_LESSONS[u]["can_do"] for u in done][:3]
+            stats["stage"] = ("For work" if any(
+                UNIT_LESSONS[u]["chapter"] == "expression" for u in done)
+                else "Start here" if done else "")
+            nxt = next((u for u in UNIT_LESSONS if u not in cls), "")
+            stats["next"] = UNIT_LESSONS.get(nxt, {}).get("title", "")
+            stats["next_can_do"] = UNIT_LESSONS.get(nxt, {}).get("can_do", "")
+            return Response.json(stats)
 
         if request.method == "POST" and path.endswith("/me/plan"):
             if not user:

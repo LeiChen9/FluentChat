@@ -235,6 +235,9 @@ button {
   padding: 0;
 }
 
+/* 卡片是 flex 子项且 overflow:hidden，默认会被压缩到内容以下、裁掉底部一行 */
+.view--center > * { flex: 0 0 auto; }
+
 .view.is-active {
   animation: viewIn 420ms var(--spring) both;
 }
@@ -1435,67 +1438,108 @@ button {
 
 /* 分组卡片：整页所有块用同一张白卡外观（无边框，靠白卡与奶油底的对比分层） */
 .me-group {
-  margin: 0 14px 34px;
+  margin: 0 14px 20px;
   background: #fff;
   border-radius: 18px;
   box-shadow: 0 1px 2px rgba(62, 54, 46, 0.05);
   overflow: hidden;
 }
 
-/* 用量三列 */
-.me-stats { display: flex; padding: 20px 0; }
-.me-stat {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-}
-.me-stat + .me-stat { border-left: 0.5px solid var(--hairline); }
-.me-stat b { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
-.me-stat i { font-style: normal; font-size: 12px; color: var(--ink-2); }
-
-/* 订阅卡 */
-.me-sub { padding: 18px; }
-.me-sub__top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.me-sub__name { font-size: 16px; font-weight: 650; }
-.me-sub__badge {
-  padding: 2px 9px 3px;
-  border-radius: 999px;
+/* 主角：你现在能做什么（整页视觉焦点） */
+.me-hero {
+  margin: 0 14px 18px;
+  padding: 22px 20px;
+  border-radius: 20px;
   background: var(--glow);
+}
+.me-hero__label {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--accent);
+}
+.me-hero__list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
+.me-hero__list li {
+  position: relative;
+  padding-left: 24px;
+  font-size: 17px;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.me-hero__list li::before {
+  content: "✓";
+  position: absolute;
+  left: 0; top: 0;
+  color: var(--accent);
+  font-weight: 700;
+}
+.me-hero--start .me-hero__list li { font-size: 19px; padding-left: 0; }
+.me-hero--start .me-hero__list li::before { content: ""; }
+
+/* 成长脊柱：Start here → For work */
+.me-journey { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.me-journey__node {
+  font-size: 12px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.7);
+  color: var(--ink-2);
+}
+.me-journey__node.is-on { background: var(--accent); color: #fff; font-weight: 600; }
+.me-journey__track { flex: 1; height: 2px; border-radius: 2px; background: rgba(62, 54, 46, 0.15); }
+
+/* 下一步：给盼头 */
+.me-next {
+  margin: 0 14px 20px;
+  padding: 18px;
+  background: #fff;
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(62, 54, 46, 0.05);
+}
+.me-next__label {
+  margin: 0 0 6px;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
 }
-.me-sub__line { margin: 5px 0 14px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
-.me-quota {
-  height: 8px;
-  border-radius: 999px;
-  background: var(--hairline);
-  overflow: hidden;
-}
-.me-quota__fill {
-  height: 100%;
-  width: 0;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #f2b45a, var(--accent));
-  transition: width 500ms var(--spring);
-}
-.me-sub__cta {
-  margin-top: 14px;
+.me-next__title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.me-next__can { margin: 4px 0 14px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.me-next__can:empty { display: none; }
+.me-next__go {
   width: 100%;
-  padding: 11px;
-  border: 1px solid var(--accent);
+  padding: 12px;
+  border: 0;
   border-radius: 13px;
-  background: transparent;
-  color: var(--accent);
+  background: var(--accent);
+  color: #fff;
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
 }
-.me-sub__cta:active { background: var(--glow); }
+.me-next__go:active { filter: brightness(0.95); }
+.me-row__cta { flex: none; color: var(--accent); font-size: 14px; font-weight: 600; }
 
-/* 设置行：小圆角方图标 + 标题/副标题 + chevron，行间发丝线 */
+/* 没上传头像时显示首字母，别留空盘 */
+#me-avatar::before {
+  content: attr(data-initial);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+#me-avatar.has-photo::before { display: none; }
+
+/* 设置行：标题/副标题 + chevron，行间发丝线 */
 .me-row {
   width: 100%;
   display: flex;
@@ -1509,19 +1553,6 @@ button {
 }
 .me-row:active { background: rgba(62, 54, 46, 0.05); }
 .me-row + .me-row { border-top: 0.5px solid var(--hairline); }
-
-.me-row__icon {
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #fff;
-  background: var(--accent);
-}
-.me-row__icon--warn { background: #d98a2b; }
 
 .me-row__text {
   flex: 1;

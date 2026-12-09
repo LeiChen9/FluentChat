@@ -15,21 +15,17 @@ export function initClass({ back, backTopic, showTopic, call }) {
   const topicCall = document.getElementById("class-topic-call");
   backBtn?.addEventListener("click", back);
   topicBack?.addEventListener("click", backTopic);
-  let loaded = false;
   let topic = null;
 
   topicCall?.addEventListener("click", () => { if (topic) call(topic.id); });
 
   async function refresh() {
-    if (loaded) return;
-    loaded = true;
     try {
       const res = await fetch("/practice/plan");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       render(data);
     } catch (e) {
-      loaded = false;
       body.replaceChildren();
       body.append(el("p", "class-empty", `Class unavailable: ${e.message}`));
     }
@@ -43,7 +39,8 @@ export function initClass({ back, backTopic, showTopic, call }) {
       el("p", "class-intro__label", "From Fiona"),
       el("p", "class-intro__text", data.intro
         || "I'm an English teacher. Pick a topic and we'll talk for five minutes."),
-      el("p", "class-intro__sign", "— Fiona"),
+      el("p", "class-intro__sign", data.last?.title
+        ? `上次：${data.last.title} — Fiona` : "— Fiona"),
     );
 
     const topics = el("div", "class-topics");
@@ -64,7 +61,8 @@ export function initClass({ back, backTopic, showTopic, call }) {
     text.append(el("b", "", u.title), el("i", "", u.can_do));
     const chev = el("span", "class-topic__chev", "›");
     chev.setAttribute("aria-hidden", "true");
-    btn.append(text, el("span", "class-topic__meta", "5 min · voice"), chev);
+    const meta = u.n >= 1 ? `5 min · 练过 ${u.n} 次` : "5 min · voice";
+    btn.append(text, el("span", "class-topic__meta", meta), chev);
     btn.addEventListener("click", () => openTopic(u));
     return btn;
   }

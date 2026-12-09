@@ -1,7 +1,7 @@
 import { initChat } from "./live.js?v=20261130-01";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls } from "./calls.js?v=20261114-6";
-import { initClass } from "./class.js?v=20261114-8";
+import { initClass } from "./class.js?v=20261208-03";
 import { initMoments } from "./moments.js?v=20261129-5";
 import { maybeShowIntro } from "./intro.js?v=7";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
@@ -170,14 +170,56 @@ window.addEventListener("pagehide", away);
 // ── Me 页个人资料：用户名 + 头像（点行 → 选图 → 压成 128px webp dataURL 上传）──
 function paintProfile(name) {
   document.getElementById("me-user").textContent = name;
+  const meAv = document.getElementById("me-avatar");
+  if (meAv) meAv.dataset.initial = (name || "?").trim().charAt(0).toUpperCase();
   fetch("/profile").then((r) => r.json()).then((d) => {
     if (d.user && d.user !== name) document.getElementById("me-user").textContent = d.user;
     const av = document.querySelector("#me-avatar img");
-    if (d.avatar) { av.src = d.avatar; av.hidden = false; }
+    if (d.avatar) { av.src = d.avatar; av.hidden = false; meAv?.classList.add("has-photo"); }
   }).catch(() => {});
 }
 
 // Me 页数据卡：本月消息/通话/语音来自 /me/stats；额度条随 plan 走
+function paintMe(d) {
+  const hero = document.getElementById("me-hero");
+  const list = document.getElementById("me-abilities");
+  const abilities = Array.isArray(d.abilities) ? d.abilities : [];
+  if (list) {
+    list.replaceChildren();
+    if (abilities.length) {
+      hero?.classList.remove("me-hero--start");
+      for (const a of abilities) {
+        const li = document.createElement("li");
+        li.textContent = a;
+        list.append(li);
+      }
+    } else {
+      hero?.classList.add("me-hero--start");
+      const li = document.createElement("li");
+      li.textContent = "Your first conversation is 5 minutes away.";
+      list.append(li);
+    }
+  }
+  const journey = document.getElementById("me-journey");
+  if (journey) {
+    journey.hidden = abilities.length === 0;
+    const stage = d.stage || "";
+    journey.querySelectorAll(".me-journey__node").forEach((el) => {
+      el.classList.toggle("is-on",
+        stage === "For work" || (stage === "Start here" && el.dataset.stage === "start"));
+    });
+  }
+  const next = document.getElementById("me-next");
+  if (next) next.hidden = !d.next;
+  const nt = document.getElementById("me-next-title");
+  if (nt) nt.textContent = d.next || "";
+  const nc = document.getElementById("me-next-can");
+  if (nc) {
+    const can = (d.next_can_do || "").replace(/\.$/, "");
+    nc.textContent = can ? `You'll be able to ${can.charAt(0).toLowerCase()}${can.slice(1)}.` : "";
+  }
+}
+
 async function paintStats() {
   try {
     const d = await (await fetch("/me/stats")).json();
@@ -185,15 +227,12 @@ async function paintStats() {
     const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
     const min = Math.round((d.voice || 0) / 60);
     const cap = d.cap || 1800;
-    set("stat-msgs", d.messages ?? "—");
-    set("stat-calls", d.calls ?? "—");
-    set("stat-voice", `${min}m`);
-    set("sub-status", d.plan === "plus" ? "Plus" : "Free");
-    set("sub-line", `${min} / ${Math.round(cap / 60)} min of calls used this month.`);
-    const fill = document.getElementById("quota-fill");
-    if (fill) fill.style.width = `${Math.min(100, Math.round(((d.voice || 0) / cap) * 100))}%`;
+    paintMe(d);
+    const row = document.getElementById("plus-row");
+    if (row) row.dataset.plan = d.plan || "free";
+    set("sub-line", `${d.plan === "plus" ? "Plus" : "Free"} · ${min} / ${Math.round(cap / 60)} min used`);
     const cta = document.getElementById("sub-cta");
-    if (cta) cta.textContent = d.plan === "plus" ? "Cancel Plus" : "Get Plus — ¥9.9 / month";
+    if (cta) cta.textContent = d.plan === "plus" ? "Cancel" : "Upgrade";
   } catch {}
 }
 
@@ -235,6 +274,7 @@ async function setupProfileUI() {
       const av = document.querySelector("#me-avatar img");
       av.src = b64;
       av.hidden = false;
+      document.getElementById("me-avatar")?.classList.add("has-photo");
     } catch (e) {
       errEl.hidden = false;
       errEl.textContent = e.message || String(e);
@@ -316,14 +356,17 @@ initPullRefresh(document.getElementById("view-chats"), async () => {
 boot().then(maybeShowIntro).then(openFromPush);
 setupProfileUI();
 
-document.getElementById("sub-cta")?.addEventListener("click", async () => {
-  const plus = document.getElementById("sub-status").textContent === "Plus";
+document.getElementById("sub-cta")?.addEventListener("click", async (e) => {
+  e.stopPropagation();
+  const plus = document.getElementById("plus-row")?.dataset.plan === "plus";
   const r = await fetch("/me/plan", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ plan: plus ? "free" : "plus" }),
   }).then((x) => x.json()).catch(() => null);
   if (r && r.plan) paintStats();
 });
+
+document.getElementById("me-next-go")?.addEventListener("click", () => showView("class"));
 
 // 冷启动点通知：SW 带 ?unit= 打开，等联系人就绪后直接进对话
 function openFromPush() {
