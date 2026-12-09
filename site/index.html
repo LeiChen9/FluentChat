@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261208-19">
+<link rel="stylesheet" href="css/app.css?v=20261208-21">
 </head>
 <body>
 <div class="app">
@@ -253,7 +253,17 @@
         <button class="me-next__go" id="me-next-go" type="button">Practice · 5 min</button>
       </div>
 
-      <!-- 设置 + 订阅：一张列表，行间发丝线 -->
+      <!-- 会员：有质感但克制的一块，不夹在设置里 -->
+      <button class="me-member" id="sub-cta" type="button">
+        <span class="me-member__mark" aria-hidden="true">✦</span>
+        <span class="me-member__text">
+          <b>FluentChat Plus</b>
+          <i id="sub-line">Free plan · more voice &amp; unlimited text</i>
+        </span>
+        <span class="me-member__action" id="sub-cta-label">Upgrade</span>
+      </button>
+
+      <!-- 设置：账户项，行间发丝线 -->
       <div class="me-group">
         <button class="me-row" id="push-enable" type="button">
           <span class="me-row__text"><b>Notifications</b><i id="push-note">Off — tap to enable lock-screen push</i></span>
@@ -261,10 +271,6 @@
             <path d="M9.5 5.5 16 12l-6.5 6.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
-        <div class="me-row" id="plus-row">
-          <span class="me-row__text"><b>FluentChat Plus</b><i id="sub-line">Free · 0 / 30 min used</i></span>
-          <span class="me-row__cta" id="sub-cta">Upgrade</span>
-        </div>
         <button class="me-row" id="logout-row" type="button">
           <span class="me-row__text"><b>Sign out</b><i>End this device's session</i></span>
         </button>
@@ -364,6 +370,6 @@
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261208-07"></script>
+<script type="module" src="js/app.js?v=20261208-09"></script>
 </body>
 </html>

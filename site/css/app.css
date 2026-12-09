@@ -1523,7 +1523,50 @@ button {
   cursor: pointer;
 }
 .me-next__go:active { filter: brightness(0.95); }
-.me-row__cta { flex: none; color: var(--accent); font-size: 14px; font-weight: 600; }
+/* 会员卡：有质感但克制 */
+.me-member {
+  margin: 0 14px 20px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border: 0.5px solid rgba(71, 112, 63, 0.22);
+  border-radius: 18px;
+  background: linear-gradient(135deg, var(--glow), rgba(255, 255, 255, 0.55));
+  text-align: left;
+  cursor: pointer;
+}
+.me-member__mark {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+}
+.me-member__text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.me-member__text b { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.me-member__text i {
+  font-style: normal;
+  font-size: 12.5px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.me-member__action {
+  flex: none;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
 
 /* 没上传头像时显示首字母，别留空盘 */
 #me-avatar::before {

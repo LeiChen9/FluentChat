@@ -224,15 +224,15 @@ async function paintStats() {
   try {
     const d = await (await fetch("/me/stats")).json();
     if (d.error) return;
-    const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-    const min = Math.round((d.voice || 0) / 60);
-    const cap = d.cap || 1800;
     paintMe(d);
-    const row = document.getElementById("plus-row");
-    if (row) row.dataset.plan = d.plan || "free";
-    set("sub-line", `${d.plan === "plus" ? "Plus" : "Free"} · ${min} / ${Math.round(cap / 60)} min used`);
     const cta = document.getElementById("sub-cta");
-    if (cta) cta.textContent = d.plan === "plus" ? "Cancel" : "Upgrade";
+    if (cta) cta.dataset.plan = d.plan || "free";
+    const subline = document.getElementById("sub-line");
+    if (subline) subline.textContent = d.plan === "plus"
+      ? "Active · 90 min & unlimited text"
+      : "Free plan · more voice & unlimited text";
+    const label = document.getElementById("sub-cta-label");
+    if (label) label.textContent = d.plan === "plus" ? "Manage" : "Upgrade";
   } catch {}
 }
 
@@ -358,7 +358,7 @@ setupProfileUI();
 
 document.getElementById("sub-cta")?.addEventListener("click", async (e) => {
   e.stopPropagation();
-  const plus = document.getElementById("plus-row")?.dataset.plan === "plus";
+  const plus = document.getElementById("sub-cta")?.dataset.plan === "plus";
   const r = await fetch("/me/plan", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ plan: plus ? "free" : "plus" }),
