@@ -108,6 +108,8 @@ export function initChat({ show, back, openCall, openClass }) {
 
   let people = [];
   const statusMap = new Map(); // unit -> active/away/busy/offline
+  const statusText = (id, st) =>
+    (people.find((p) => p.id === id)?.status?.[st]) || STATUS_LABEL[st] || "";
   const rowOf = new Map();
   let lastStamp = null;
   const TIME_GAP = 5 * 60_000;
@@ -223,7 +225,7 @@ export function initChat({ show, back, openCall, openClass }) {
   function setCallState(text) { callState.textContent = text; }
   function setReady(on) { ready = on; callBtn.disabled = on; }
   function showStatus() {
-    if (unit && !typingEl) setChatState(STATUS_LABEL[statusMap.get(unit.id)] || "");
+    if (unit && !typingEl) setChatState(statusText(unit.id, statusMap.get(unit.id)));
   }
 
   // 本地缓存：key 按账号隔离；只存 id 已确认的消息，按 id 只增不删。
@@ -436,7 +438,7 @@ export function initChat({ show, back, openCall, openClass }) {
     statusMap.set(data.unit, data.status);
     if (recActive || recHeld) return;
     if (data.typing) { showTyping(); setChatState("正在输入…"); }
-    else { hideTyping(); setChatState(STATUS_LABEL[data.status] || ""); }
+    else { hideTyping(); setChatState(statusText(data.unit, data.status)); }
   }
 
   let lastSeenSent = 0;
@@ -507,7 +509,7 @@ export function initChat({ show, back, openCall, openClass }) {
     callAv.style.removeProperty("--av");
     nameEl.textContent = u.name;
     callSaid.textContent = "";
-    setChatState(opts.networkFirst ? "…" : (statusMap.get(u.id) ? STATUS_LABEL[statusMap.get(u.id)] : "…"));
+    setChatState(opts.networkFirst ? "…" : (statusMap.get(u.id) ? statusText(u.id, statusMap.get(u.id)) : "…"));
     setReady(false);
 
     if (unitCache.length) {

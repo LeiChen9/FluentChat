@@ -1,6 +1,11 @@
 {
   "name": "Fiona",
-  "status": "Here whenever you want to practise.",
+  "status": {
+    "active": "Between classes — marking papers",
+    "away": "In the staff room",
+    "busy": "Teaching — back in a bit",
+    "offline": "Asleep — school starts early"
+  },
   "preview": "Tell me what you would like to practise today.",
   "time": "Active now",
   "avatar": "assets/contacts/Fiona/avatar.png",
