@@ -511,15 +511,6 @@ button {
   overscroll-behavior: contain;
 }
 
-.chat-day {
-  align-self: center;
-  margin: 0 0 4px;
-  padding: 3px 11px;
-  border-radius: 999px;
-  background: rgba(62, 54, 46, 0.06);
-  color: var(--ink-3);
-  font-size: 12px;
-}
 
 .msg {
   max-width: 78%;

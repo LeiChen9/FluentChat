@@ -14,12 +14,12 @@ const SLIDES = [
   {
     en: "Talk, then get a little better.",
     zh: "随便聊，聊完有几句话点评，慢慢就好一点。",
-    art: `<div class="intro__talk"><div class="intro__talk-row"><img class="intro__av-lg" src="assets/contacts/sam/avatar.png" alt=""><span><b>Sam</b><i>Voice call · 00:42</i></span></div><div class="intro__review"><p class="intro__review-label">Review notes</p><p class="intro__review-text">Clear and friendly. Try “I take the bus to work” next time.</p></div></div>`,
+    art: `<div class="intro__talk"><div class="intro__talk-row"><img class="intro__av-lg" src="assets/contacts/sam/avatar.png" alt=""><span><b>Sam</b><i>语音通话 · 00:42</i></span></div><div class="intro__review"><p class="intro__review-label">点评</p><p class="intro__review-text">清楚自然。下次试试 “I take the bus to work”。</p></div></div>`,
   },
   {
     en: "Talk with friends. Practise with Fiona's Class.",
     zh: "想随便聊就找朋友；想练一个话题，就上 Fiona 的五分钟小课。",
-    art: `<div class="intro__class"><img class="intro__av-lg" src="assets/contacts/Fiona/avatar.png" alt=""><div class="intro__rows"><span><b>Meet Me</b><i>5 min · voice</i></span><span><b>At Work</b><i>5 min · voice</i></span></div></div>`,
+    art: `<div class="intro__class"><img class="intro__av-lg" src="assets/contacts/Fiona/avatar.png" alt=""><div class="intro__rows"><span><b>Meet Me</b><i>5 分钟 · 语音</i></span><span><b>At Work</b><i>5 分钟 · 语音</i></span></div></div>`,
   },
 ];
 

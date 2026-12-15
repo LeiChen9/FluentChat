@@ -1,9 +1,9 @@
-import { initChat } from "./live.js?v=20261210-12";
+import { initChat } from "./live.js?v=20261210-13";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { initCalls } from "./calls.js?v=20261210-04";
+import { initCalls } from "./calls.js?v=20261210-05";
 import { initClass } from "./class.js?v=20261210-01";
-import { initMoments } from "./moments.js?v=20261210-02";
-import { maybeShowIntro } from "./intro.js?v=9";
+import { initMoments } from "./moments.js?v=20261210-03";
+import { maybeShowIntro } from "./intro.js?v=10";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
 // 子页 push 进去后底部仍然亮着所属的 tab。

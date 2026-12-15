@@ -105,6 +105,11 @@ async function syncServer() {
   } catch {}
 }
 
+async function loadTurns(rec) {
+  const d = await fetch(`/call-turns?id=${encodeURIComponent(rec.id)}`).then((r) => r.json()).catch(() => ({}));
+  if (Array.isArray(d.turns) && d.turns.length) { rec.turns = d.turns; persistOne(rec); }
+}
+
 export function initCalls({ show, back }) {
   const listEl = document.getElementById("call-list");
   const nameEl = document.getElementById("call-detail-name");
@@ -117,7 +122,7 @@ export function initCalls({ show, back }) {
     if (rec.review?.overall) return rec.review.overall;
     if (state.get(rec.id) === "loading") return "点评生成中…";
     if (state.get(rec.id) === "error") return "点评生成失败 — 点开可重试";
-    if (!(rec.turns || []).some((t) => t.who === "me")) return "这次通话你没说话";
+    if (rec.turns?.length && !rec.turns.some((t) => t.who === "me")) return "这次通话你没说话";
     return "还没有点评";
   };
 
@@ -264,6 +269,7 @@ export function initCalls({ show, back }) {
     let rec = load().find((r) => r.id === id);
     if (!rec) { await syncServer(); rec = load().find((r) => r.id === id); }
     if (!rec) return;
+    if (!rec.turns?.length) await loadTurns(rec);
     openId = id;
     renderDetail(rec);
     if (go) show();

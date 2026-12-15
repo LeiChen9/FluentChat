@@ -4,7 +4,7 @@
 // 音频双向：AI 声音在浏览器直接播（24kHz PCM16），麦克风分片上行（16kHz PCM16）。
 
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { saveCall, fmtDur } from "./calls.js?v=20261210-04";
+import { saveCall, fmtDur } from "./calls.js?v=20261210-05";
 
 const WS_BASE =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage." +
@@ -13,21 +13,19 @@ const WS_BASE =
 const MIC_RATE = 16000;
 const OUT_RATE = 24000;
 
-const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 export function fmtRowTime(ts) {
   const d = new Date(ts), now = new Date();
   const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate())
     - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
   if (gap === 0) return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (gap === 1) return "Yesterday";
-  if (gap > 0 && gap < 7) return DAYS[d.getDay()];
-  const n = d.getDate();
-  const suf = n % 10 === 1 && n !== 11 ? "st" : n % 10 === 2 && n !== 12 ? "nd" : n % 10 === 3 && n !== 13 ? "rd" : "th";
-  return `${MONTHS[d.getMonth()]} ${n}${suf}`;
+  if (gap === 1) return "昨天";
+  if (gap > 0 && gap < 7) return `周${"日一二三四五六"[d.getDay()]}`;
+  return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
 const STATUS_LABEL = { active: "Active", away: "Away", busy: "Busy", offline: "Offline" };
+const callName = (t) => String(t || "")
+  .replace(/^Class call/, "课堂通话").replace(/^Voice call/, "语音通话");
 
 export function initChat({ show, back, openCall, openClass }) {
   const nameEl = document.getElementById("chat-name");
@@ -139,8 +137,9 @@ export function initChat({ show, back, openCall, openClass }) {
       row.dot.className = `dot dot--${c.status}`;
       const last = c.last;
       if (last) {
-        const who = last.role === "me" ? "You: " : "";
-        row.preview.textContent = last.kind === "voice" ? `${who}Voice message` : clip(who + last.text);
+        const who = last.role === "me" ? "你：" : "";
+        const shown = last.kind === "call" ? callName(last.text) : last.text;
+        row.preview.textContent = last.kind === "voice" ? `${who}语音消息` : clip(who + shown);
         row.time.textContent = fmtRowTime(last.t);
         row.at = last.t;
       } else {
@@ -358,10 +357,9 @@ export function initChat({ show, back, openCall, openClass }) {
         <span class="voice__wave"></span>
         <span class="voice__dur">${fmtDur(m.dur || 0)}</span>
       </div>
-      <p class="voice__text" hidden></p>`;
+      <p class="voice__text"></p>`;
     const textEl = node.querySelector(".voice__text");
     textEl.textContent = m.text || "没听清这条语音";
-    if (!m.text) textEl.hidden = false;
     bindVoice(node, m);
     return mount(node);
   }
@@ -373,7 +371,6 @@ export function initChat({ show, back, openCall, openClass }) {
     let longTimer = 0, long = false, startY = 0;
     const toggleText = () => {
       textEl.hidden = !textEl.hidden;
-      if (!textEl.hidden && !textEl.textContent) textEl.textContent = "Transcript unavailable";
     };
     const play = () => {
       let audio = node._audio;
@@ -791,6 +788,7 @@ export function initChat({ show, back, openCall, openClass }) {
   function startCall(classUnit = null, person = null) {
     const who = person || unit;
     if (!who || mode !== "text" || ws) return;
+    if (classUnit) document.querySelector("#class-topic-body .class-fail")?.remove();
     ensureAudio();
     startRingback();
     mode = "call";
@@ -853,7 +851,7 @@ export function initChat({ show, back, openCall, openClass }) {
     const node = document.createElement("button");
     node.type = "button";
     node.className = "msg msg--call";
-    node.textContent = item.text || `${item.practice ? "Class call" : "Voice call"} · ${fmtDur(item.dur)}`;
+    node.textContent = callName(item.text) || `${item.practice ? "课堂通话" : "语音通话"} · ${fmtDur(item.dur)}`;
     node.dataset.id = item.id || "";
     if (item.id) node.addEventListener("click", () => openCall?.(item.id));
     body.append(node);
@@ -866,7 +864,7 @@ export function initChat({ show, back, openCall, openClass }) {
     card.className = "review";
     const label = document.createElement("p");
     label.className = "review__label";
-    label.textContent = "Review notes";
+    label.textContent = "点评";
     const t = document.createElement("p");
     t.className = "review__text";
     t.textContent = text;
@@ -880,7 +878,18 @@ export function initChat({ show, back, openCall, openClass }) {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
   }
 
-  function abortCall(u, msg) {
+  function classFailNote(text, upgrade) {
+    const host = document.getElementById("class-topic-body");
+    if (!host) return;
+    host.querySelector(".class-fail")?.remove();
+    const node = document.createElement(upgrade ? "button" : "p");
+    node.className = (upgrade ? "msg msg--quota" : "class-empty") + " class-fail";
+    node.textContent = upgrade ? "本月的通话额度已用完，点这里开通 Plus" : text;
+    if (upgrade) node.addEventListener("click", () => window.dispatchEvent(new CustomEvent("fc:go-me")));
+    host.append(node);
+  }
+
+  function abortCall(u, msg, upgrade) {
     if (!callRec || u !== callRec.chatUnit) return;
     const practice = callRec.practice;
     const connected = callRec.connected;
@@ -891,9 +900,9 @@ export function initChat({ show, back, openCall, openClass }) {
     flushPending();
     finalizeCall();
     if (practice && !connected) {
-      callBox.hidden = false;
-      setCallState("通话失败");
-      callSaid.textContent = msg;
+      callBox.hidden = true;
+      callSaid.textContent = "";
+      classFailNote(msg, upgrade);
     } else {
       callBox.hidden = true;
       callSaid.textContent = "";
@@ -939,7 +948,7 @@ export function initChat({ show, back, openCall, openClass }) {
       if (seq !== connectSeq || callRec?.chatUnit !== u) return;
       const why = [e.message, e.name && e.name !== "Error" ? `(${e.name})` : "",
         e.cause ? `[${e.cause}]` : ""].filter(Boolean).join(" ");
-      abortCall(u, why);
+      abortCall(u, why, e.status === 403);
       if (e.status === 403 && target.startsWith("persona-") && !body.querySelector(".msg--quota")) {
         const note = document.createElement("button");
         note.className = "msg msg--quota";
@@ -977,11 +986,7 @@ export function initChat({ show, back, openCall, openClass }) {
     if (active && wasCall) finalizeCall();
     showStatus();
     if (active && wasCall) setChatState("通话中断");
-    if (practice && wasCall && !connected) {
-      callBox.hidden = false;
-      setCallState("通话中断");
-      callSaid.textContent = "语音连接在接通前断开了。";
-    }
+    if (practice && wasCall && !connected) classFailNote("语音连接在接通前断开了。");
     if (!practice) poll();
   }
 

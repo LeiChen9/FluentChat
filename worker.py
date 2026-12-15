@@ -841,6 +841,19 @@ class Default(WorkerEntrypoint):
                             "t": int(r["t"] or 0), "review": review})
             return Response.json({"calls": out})
 
+        if request.method == "GET" and path.endswith("/call-turns"):
+            if not user:
+                return Response.json({"error": "请先登录"}, status=401)
+            cid = query.get("id") or ""
+            if not VOICE_ID_RE.fullmatch(cid):
+                return Response.json({"error": "id 非法"}, status=400)
+            res = await self.env.DB.prepare(
+                "SELECT role, text FROM messages WHERE user=? AND kind='transcript' "
+                "AND hidden=1 AND client_id LIKE ? ORDER BY id LIMIT 200"
+            ).bind(user, f"{cid}:t%").all()
+            turns = [{"who": r["role"], "text": r["text"]} for r in res.results]
+            return Response.json({"turns": turns})
+
         if request.method == "GET" and path.endswith("/metrics"):
             if not user:
                 return Response.json({"error": "请先登录"}, status=401)
