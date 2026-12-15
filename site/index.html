@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261210-03">
+<link rel="stylesheet" href="css/app.css?v=20261210-04">
 </head>
 <body>
 <div class="app">
@@ -137,7 +137,7 @@
 
         <span class="chat-id">
           <b id="chat-name">Unit</b>
-          <i id="chat-state">Connecting…</i>
+          <i class="chat-state-row"><span class="dot" id="chat-dot" hidden></span><span id="chat-state">连接中…</span></i>
         </span>
 
         <!-- 打电话：顶栏右上，和返回键同规格（微信/WhatsApp 都放这） -->
@@ -371,6 +371,6 @@
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261210-14"></script>
+<script type="module" src="js/app.js?v=20261210-15"></script>
 </body>
 </html>

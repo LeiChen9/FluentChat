@@ -482,6 +482,8 @@ button {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat-state-row { display: inline-flex; align-items: center; gap: 5px; }
+.chat-id .dot { width: 7px; height: 7px; flex: none; border-radius: 50%; }
 
 /* 通话键：header 右上，和返回键同规格（微信/WhatsApp 都放顶栏） */
 .chat-call {
@@ -1340,7 +1342,7 @@ button {
   color: var(--ink-3);
 }
 
-/* Chat 列表：头像右下状态点 + 微信式未读角标 */
+/* Chat 列表：名字状态点 + 头像微信式未读角标 */
 .row__avwrap {
   display: inline-flex;
   position: relative;
@@ -1353,15 +1355,11 @@ button {
   gap: 6px;
 }
 
-.row__avwrap .dot {
-  position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 11px;
-  height: 11px;
+.row__name .dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
   border-radius: 50%;
-  border: 2px solid var(--bg);
-  box-sizing: border-box;
 }
 
 .row__badge {

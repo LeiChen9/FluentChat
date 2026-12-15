@@ -32,6 +32,7 @@ const STATUS_LABEL = { active: "Active", away: "Away", busy: "Busy", offline: "O
 export function initChat({ show, back, openCall, openClass }) {
   const nameEl = document.getElementById("chat-name");
   const stateEl = document.getElementById("chat-state");
+  const stateDot = document.getElementById("chat-dot");
   const avEl = document.getElementById("chat-av");
   const avImg = avEl.querySelector("img");
   const body = document.getElementById("chat-body");
@@ -165,8 +166,8 @@ export function initChat({ show, back, openCall, openClass }) {
       btn.type = "button";
       btn.className = "row";
       btn.innerHTML =
-        `<span class="row__avwrap"><img class="row__av" src="${p.avatar}" alt=""><span class="dot"></span><i class="row__badge" hidden></i></span>` +
-        `<span class="row__text"><b class="row__name">${p.name}</b><i></i></span>` +
+        `<span class="row__avwrap"><img class="row__av" src="${p.avatar}" alt=""><i class="row__badge" hidden></i></span>` +
+        `<span class="row__text"><b class="row__name">${p.name}<span class="dot"></span></b><i></i></span>` +
         `<span class="row__time"></span>`;
       btn.addEventListener("click", () => openChat(p));
       li.append(btn);
@@ -175,7 +176,7 @@ export function initChat({ show, back, openCall, openClass }) {
         li,
         preview: btn.querySelector(".row__text i"),
         time: btn.querySelector(".row__time"),
-        dot: btn.querySelector(".row__avwrap .dot"),
+        dot: btn.querySelector(".row__name .dot"),
         badge: btn.querySelector(".row__badge"),
         at: 0,
       });
@@ -219,11 +220,18 @@ export function initChat({ show, back, openCall, openClass }) {
     if (!force && gap > 160) return;
     body.scrollTo({ top: body.scrollHeight, behavior: "smooth" });
   }
-  function setChatState(text) { stateEl.textContent = text; }
+  function setChatState(text, st) {
+    stateEl.textContent = text;
+    stateDot.className = `dot dot--${st || ""}`;
+    stateDot.hidden = !st;
+  }
   function setCallState(text) { callState.textContent = text; }
   function setReady(on) { ready = on; callBtn.disabled = on; }
   function showStatus() {
-    if (unit && !typingEl) setChatState(STATUS_LABEL[statusMap.get(unit.id)] || "");
+    if (unit && !typingEl) {
+      const st = statusMap.get(unit.id);
+      setChatState(STATUS_LABEL[st] || "", st);
+    }
   }
 
   // 本地缓存：key 按账号隔离；只存 id 已确认的消息，按 id 只增不删。
@@ -436,7 +444,7 @@ export function initChat({ show, back, openCall, openClass }) {
     statusMap.set(data.unit, data.status);
     if (recActive || recHeld) return;
     if (data.typing) { showTyping(); setChatState("正在输入…"); }
-    else { hideTyping(); setChatState(STATUS_LABEL[data.status] || ""); }
+    else { hideTyping(); setChatState(STATUS_LABEL[data.status] || "", data.status); }
   }
 
   let lastSeenSent = 0;
@@ -507,7 +515,8 @@ export function initChat({ show, back, openCall, openClass }) {
     callAv.style.removeProperty("--av");
     nameEl.textContent = u.name;
     callSaid.textContent = "";
-    setChatState(opts.networkFirst ? "…" : (statusMap.get(u.id) ? STATUS_LABEL[statusMap.get(u.id)] : "…"));
+    const st0 = opts.networkFirst ? "" : statusMap.get(u.id);
+    setChatState(opts.networkFirst ? "…" : (st0 ? STATUS_LABEL[st0] : "…"), st0);
     setReady(false);
 
     if (unitCache.length) {
@@ -608,7 +617,7 @@ export function initChat({ show, back, openCall, openClass }) {
       settle(clientId, data.id);
       drawnIds.add(data.id);
     }
-    if (data.status === "offline") setChatState("离线");
+    if (data.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
     poll();
     refresh();
   }
@@ -1145,7 +1154,7 @@ export function initChat({ show, back, openCall, openClass }) {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
-      if (out.status === "offline") setChatState("离线");
+      if (out.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
       poll(); refresh();
       window.dispatchEvent(new CustomEvent("fc:sent"));
     } catch (e) {
