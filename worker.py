@@ -716,6 +716,7 @@ class Default(WorkerEntrypoint):
             if unit not in PERSONAS:
                 return Response.json({"error": "unit 非法"}, status=400)
             after = int(query.get("after") or 0)
+            before = int(query.get("before") or 0)
             limit = min(100, max(1, int(query.get("limit") or 50)))
             await _migrate(self.env, user)
             contact = await _contact(self.env, unit) or {}
@@ -724,7 +725,7 @@ class Default(WorkerEntrypoint):
             tz = int((await convo.prefs(self.env, user))["tz_offset"])
             conv = await convo.load(self.env, user, unit, now)
             st = convo.status(contact, conv, user, unit, now, tz)
-            rows = await convo.tail(self.env, user, unit, after, limit)
+            rows = await convo.tail(self.env, user, unit, after, limit, before)
             cursor = int(rows[-1]["id"]) if rows else after
             typing = bool(conv["turn_id"] and int(conv["turn_expires_at"] or 0) > now)
             nxt = await convo.pending_due(self.env, user, unit)

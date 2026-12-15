@@ -4,7 +4,7 @@
 // 音频双向：AI 声音在浏览器直接播（24kHz PCM16），麦克风分片上行（16kHz PCM16）。
 
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { saveCall, fmtDur } from "./calls.js?v=20261210-05";
+import { saveCall, fmtDur } from "./calls.js?v=20261210-06";
 
 const WS_BASE =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage." +
@@ -78,6 +78,7 @@ export function initChat({ show, back, openCall, openClass }) {
   let pendingMe = "";
   let typingEl = null;
   let lastId = 0;
+  let oldestId = 0, noOlder = false, loadingOlder = false, olderBuf = null, scrollLock = true;
   let pollTimer = 0;
   let pollBusy = false;
   let openSeq = 0;
@@ -324,15 +325,19 @@ export function initChat({ show, back, openCall, openClass }) {
         ? { hour: "2-digit", minute: "2-digit", hour12: false }
         : { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false };
       stamp.textContent = cur.toLocaleString("zh-CN", fmt);
-      body.append(stamp);
+      addNode(stamp);
     }
     lastStamp = t;
   }
 
+  function addNode(node) {
+    if (olderBuf) olderBuf.push(node); else body.append(node);
+    return node;
+  }
+
   function mount(node) {
-    body.append(node);
-    if (typingEl) body.append(typingEl);
-    scrollDown(true);
+    addNode(node);
+    if (!olderBuf) { if (typingEl) body.append(typingEl); scrollDown(true); }
     return node;
   }
 
@@ -502,6 +507,7 @@ export function initChat({ show, back, openCall, openClass }) {
     lastId = 0;
     lastSeenSent = 0;
     pendingNodes.clear();
+    oldestId = 0; noOlder = false; loadingOlder = false; scrollLock = true;
     unitCache = opts.networkFirst ? [] : loadCache(u.id);
 
     avImg.src = u.avatar;
@@ -519,6 +525,7 @@ export function initChat({ show, back, openCall, openClass }) {
     if (unitCache.length) {
       for (const m of unitCache) render(m);
       lastId = unitCache[unitCache.length - 1].id || 0;
+      oldestId = unitCache[0].id || 0;
       show?.();
       scrollDown(true);
     }
@@ -539,6 +546,8 @@ export function initChat({ show, back, openCall, openClass }) {
           for (const m of rows) render(m);
           remember(rows);
           if ((data.cursor || 0) > lastId) lastId = data.cursor;
+          if (rows[0]?.id) oldestId = rows[0].id;
+          noOlder = rows.length < 50;
           if (document.visibilityState === "visible" && lastId) seen(lastId);
         }
         updateHeader(data);
@@ -548,6 +557,33 @@ export function initChat({ show, back, openCall, openClass }) {
     scrollDown(true);
     refreshMicNudge();
     startPoll();
+    setTimeout(() => { scrollLock = false; }, 600);
+  }
+
+  async function loadOlder() {
+    if (!unit || loadingOlder || noOlder || !oldestId) return;
+    loadingOlder = true;
+    const seq = openSeq;
+    const keepStamp = lastStamp;
+    try {
+      const res = await fetch(`/conversation?unit=${encodeURIComponent(unit.id)}&before=${oldestId}&limit=50`);
+      if (!res.ok || seq !== openSeq) return;
+      const data = await res.json();
+      if (seq !== openSeq) return;
+      const rows = data.messages || [];
+      if (rows.length < 50) noOlder = true;
+      if (!rows.length) return;
+      const h = body.scrollHeight;
+      lastStamp = null;
+      olderBuf = [];
+      for (const m of rows) render(m);
+      for (const n of olderBuf) body.insertBefore(n, body.firstChild);
+      olderBuf = null;
+      lastStamp = keepStamp;
+      oldestId = rows[0].id || oldestId;
+      remember(rows);
+      body.scrollTop += body.scrollHeight - h;
+    } catch {} finally { olderBuf = null; lastStamp = keepStamp; loadingOlder = false; }
   }
 
   function teardown() {
@@ -573,6 +609,7 @@ export function initChat({ show, back, openCall, openClass }) {
     drawnIds.clear();
     unitCache = [];
     lastId = 0;
+    oldestId = 0; noOlder = false; loadingOlder = false; olderBuf = null;
     lastSeenSent = 0;
     lastStamp = null;
     callBox.hidden = true;
@@ -854,8 +891,8 @@ export function initChat({ show, back, openCall, openClass }) {
     node.textContent = callName(item.text) || `${item.practice ? "课堂通话" : "语音通话"} · ${fmtDur(item.dur)}`;
     node.dataset.id = item.id || "";
     if (item.id) node.addEventListener("click", () => openCall?.(item.id));
-    body.append(node);
-    scrollDown(true);
+    addNode(node);
+    if (!olderBuf) scrollDown(true);
     return node;
   }
 
@@ -869,8 +906,8 @@ export function initChat({ show, back, openCall, openClass }) {
     t.className = "review__text";
     t.textContent = text;
     card.append(label, t);
-    body.append(card);
-    scrollDown(true);
+    addNode(card);
+    if (!olderBuf) scrollDown(true);
     return card;
   }
 
@@ -1219,6 +1256,9 @@ export function initChat({ show, back, openCall, openClass }) {
   body.addEventListener("click", (e) => {
     const fail = e.target.closest?.(".msg--fail");
     if (fail) retrySend(fail);
+  });
+  body.addEventListener("scroll", () => {
+    if (!scrollLock && body.scrollTop < 60) loadOlder();
   });
 
   bar.addEventListener("submit", (e) => {

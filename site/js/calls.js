@@ -2,8 +2,9 @@
 // live.js 挂断后调 saveCall() 落一条并异步要一份点评；云端不掺和（v1 决定）。
 // 点评由 /call-review 一次生成：逐句 better/note + overall + good/improve/focus。
 
-const KEY = "fluentchat:calls:v1";
+const KEY = "fluentchat:calls:v2:", LEGACY = "fluentchat:calls:v1";
 const MAX = 100;
+let currentUser = "";
 const state = new Map(); // id -> "loading" | "error"；成功就删
 let ui = null;
 
@@ -24,14 +25,29 @@ function fmtWhen(ts) {
 }
 
 function load() {
+  if (!currentUser) return [];
   try {
-    const arr = JSON.parse(localStorage.getItem(KEY) || "[]");
+    const arr = JSON.parse(localStorage.getItem(KEY + currentUser) || "[]");
     return Array.isArray(arr) ? arr.filter((r) => r && r.id) : [];
   } catch { return []; }
 }
 
 function persist(arr) {
-  try { localStorage.setItem(KEY, JSON.stringify(arr.slice(0, MAX))); } catch {}
+  try { if (currentUser) localStorage.setItem(KEY + currentUser, JSON.stringify(arr.slice(0, MAX))); } catch {}
+}
+
+export function setCallsUser(u) {
+  const next = u || "";
+  if (next === currentUser) return;
+  currentUser = next;
+  try {
+    const legacy = localStorage.getItem(LEGACY);
+    if (legacy && next && !localStorage.getItem(KEY + next)) localStorage.setItem(KEY + next, legacy);
+    localStorage.removeItem(LEGACY);
+    for (const k of Object.keys(localStorage)) {
+      if (k.startsWith(KEY) && k !== KEY + next) localStorage.removeItem(k);
+    }
+  } catch {}
 }
 
 function persistOne(rec) {

@@ -1,9 +1,9 @@
-import { initChat } from "./live.js?v=20261210-13";
+import { initChat } from "./live.js?v=20261210-14";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { initCalls } from "./calls.js?v=20261210-05";
+import { initCalls, setCallsUser } from "./calls.js?v=20261210-06";
 import { initClass } from "./class.js?v=20261210-01";
-import { initMoments } from "./moments.js?v=20261210-03";
-import { maybeShowIntro } from "./intro.js?v=10";
+import { initMoments } from "./moments.js?v=20261210-04";
+import { maybeShowIntro } from "./intro.js?v=11";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
 // 子页 push 进去后底部仍然亮着所属的 tab。
@@ -125,6 +125,7 @@ async function boot() {
   const status = await statusP;
   const user = status.user || await showAuth();
   chat.setUser(user);
+  setCallsUser(user);
   paintProfile(status.user);
   paintStats();
   startHeartbeat();
@@ -290,6 +291,7 @@ async function setupProfileUI() {
   // 登出：清会话 cookie 后整页 reload，boot 会因 /me 空再摆出覆盖层
   document.getElementById("logout-row").addEventListener("click", async () => {
     await fetch("/logout", { method: "POST" });
+    setCallsUser("");
     location.reload();
   });
 }

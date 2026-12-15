@@ -9,7 +9,7 @@ const SLIDES = [
   {
     en: "Leo texts first.",
     zh: "不用你先开口，Leo 会主动来找你。",
-    art: `<div class="intro__push"><span class="intro__push-app">FluentChat · now</span><b>Leo</b><p>Yo — you around? just saw something weird.</p></div>`,
+    art: `<div class="intro__push"><span class="intro__push-app">FluentChat · 现在</span><b>Leo</b><p>Yo — you around? just saw something weird.</p></div>`,
   },
   {
     en: "Talk, then get a little better.",

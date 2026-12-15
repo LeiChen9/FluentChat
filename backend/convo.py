@@ -245,15 +245,19 @@ async def recent_user_all(env, user: str, limit: int = 20) -> list:
     return list(reversed(rows))
 
 
-async def tail(env, user: str, unit: str, after: int = 0, limit: int = 50) -> list:
+async def tail(env, user: str, unit: str, after: int = 0, limit: int = 50,
+               before: int = 0) -> list:
     if after:
         return await _all(env,
             "SELECT id,role,kind,text,dur,t,hidden,client_id FROM messages "
             "WHERE user=? AND unit=? AND id>? ORDER BY id LIMIT ?",
             user, unit, after, limit)
+    q, args = "WHERE user=? AND unit=?", [user, unit]
+    if before:
+        q, args = "WHERE user=? AND unit=? AND id<?", [user, unit, before]
     rows = await _all(env,
         "SELECT id,role,kind,text,dur,t,hidden,client_id FROM messages "
-        "WHERE user=? AND unit=? ORDER BY id DESC LIMIT ?", user, unit, limit)
+        f"{q} ORDER BY id DESC LIMIT ?", *args, limit)
     return list(reversed(rows))
 
 
