@@ -70,20 +70,16 @@ def _parse_text(raw: str) -> str:
     if s.startswith("```"):
         s = re.sub(r"^```[A-Za-z]*\s*", "", s)
         s = re.sub(r"\s*```$", "", s)
-    try:
-        obj = json.loads(s)
-        if isinstance(obj, dict):
-            s = str(obj.get("text") or "")
-    except Exception:
-        m = re.search(r"\{.*\}", s, re.S)
-        if m:
-            try:
-                obj = json.loads(m.group(0))
-                if isinstance(obj, dict):
-                    s = str(obj.get("text") or "")
-            except Exception:
-                pass
-    return _text(s)
+    dec = json.JSONDecoder()
+    for m in re.finditer(r"\{", s):
+        try:
+            obj, _ = dec.raw_decode(s, m.start())
+        except Exception:
+            continue
+        if isinstance(obj, dict) and obj.get("text"):
+            return _text(str(obj["text"]))
+    out = _text(s)
+    return "" if '"text"' in out or out.startswith("{") else out
 
 
 def _looks_bad(text: str) -> bool:

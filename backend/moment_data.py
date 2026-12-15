@@ -31,7 +31,7 @@ ARCS = {
     ],
     "persona-chole": [
         {"id": "shop", "title": "The flower shop", "beats": [
-            "A wedding order arrives with one wrong colour; Chole fixes it quietly.",
+            "A wedding order arrives with one wrong colour; Chloe fixes it quietly.",
             "The flowers arrive late and she fills the window while the kettle boils.",
             "A regular brings tea and tells her the same story about his daughter.",
         ]},

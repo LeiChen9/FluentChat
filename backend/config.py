@@ -43,7 +43,7 @@ HIST_MAX_CHARS = 400
 # 推送标题用静态名字：通知器不再为每个 unit 拉 contact.json（省子请求）
 NAMES = {
     "persona-leo": "Leo",
-    "persona-chole": "Chole",
+    "persona-chole": "Chloe",
     "persona-sam": "Sam",
     "persona-Fiona": "Fiona",
 }
