@@ -165,8 +165,8 @@ export function initChat({ show, back, openCall, openClass }) {
       btn.type = "button";
       btn.className = "row";
       btn.innerHTML =
-        `<span class="row__avwrap"><img class="row__av" src="${p.avatar}" alt=""><i class="row__badge" hidden></i></span>` +
-        `<span class="row__text"><b class="row__name">${p.name}<span class="dot"></span></b><i></i></span>` +
+        `<span class="row__avwrap"><img class="row__av" src="${p.avatar}" alt=""><span class="dot"></span><i class="row__badge" hidden></i></span>` +
+        `<span class="row__text"><b class="row__name">${p.name}</b><i></i></span>` +
         `<span class="row__time"></span>`;
       btn.addEventListener("click", () => openChat(p));
       li.append(btn);
@@ -175,7 +175,7 @@ export function initChat({ show, back, openCall, openClass }) {
         li,
         preview: btn.querySelector(".row__text i"),
         time: btn.querySelector(".row__time"),
-        dot: btn.querySelector(".row__name .dot"),
+        dot: btn.querySelector(".row__avwrap .dot"),
         badge: btn.querySelector(".row__badge"),
         at: 0,
       });
