@@ -1,12 +1,11 @@
-import { initChat } from "./live.js?v=20261130-01";
+import { initChat } from "./live.js?v=20261210-08";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { initCalls } from "./calls.js?v=20261114-6";
-import { initClass } from "./class.js?v=20261208-03";
-import { initMoments } from "./moments.js?v=20261129-5";
-import { maybeShowIntro } from "./intro.js?v=7";
+import { initCalls } from "./calls.js?v=20261210-04";
+import { initClass } from "./class.js?v=20261210-01";
+import { initMoments } from "./moments.js?v=20261210-02";
+import { maybeShowIntro } from "./intro.js?v=9";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
-
 // 子页 push 进去后底部仍然亮着所属的 tab。
 const TAB_OF = { chat: "chats", call: "calls", class: "chats", "class-topic": "chats" };
 
@@ -104,7 +103,7 @@ function showAuth() {
         box.hidden = true; // 成功：覆盖层撤走
         done(data.user || document.getElementById("auth-user").value.trim());
       } catch {
-        err.textContent = "Network issue — try again";
+        err.textContent = "网络异常 — 请重试";
       } finally {
         busy(false);
       }
@@ -196,7 +195,7 @@ function paintMe(d) {
     } else {
       hero?.classList.add("me-hero--start");
       const li = document.createElement("li");
-      li.textContent = "Your first conversation is 5 minutes away.";
+      li.textContent = "第一段对话只差 5 分钟。";
       list.append(li);
     }
   }
@@ -229,10 +228,17 @@ async function paintStats() {
     if (cta) cta.dataset.plan = d.plan || "free";
     const subline = document.getElementById("sub-line");
     if (subline) subline.textContent = d.plan === "plus"
-      ? "Active · 90 min & unlimited text"
-      : "Free plan · more voice & unlimited text";
+      ? "生效中 · 90 分钟语音 + 文字无限"
+      : "免费版 · 语音有限，文字无限";
     const label = document.getElementById("sub-cta-label");
-    if (label) label.textContent = d.plan === "plus" ? "Manage" : "Upgrade";
+    if (label) label.textContent = d.plan === "plus" ? "管理" : "升级";
+    const bar = document.getElementById("sub-bar");
+    const fill = bar?.firstElementChild;
+    if (fill && d.cap) {
+      const voice = d.voice || 0;
+      fill.style.width = Math.min(100, Math.round((voice / d.cap) * 100)) + "%";
+      bar.classList.toggle("is-full", voice >= d.cap);
+    }
   } catch {}
 }
 
@@ -367,6 +373,7 @@ document.getElementById("sub-cta")?.addEventListener("click", async (e) => {
 });
 
 document.getElementById("me-next-go")?.addEventListener("click", () => showView("class"));
+window.addEventListener("fc:go-me", () => showView("me"));
 
 // 冷启动点通知：SW 带 ?unit= 打开，等联系人就绪后直接进对话
 function openFromPush() {
@@ -417,14 +424,14 @@ const setErr = (t) => {
 };
 
 function initPushUI() {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) { setNote("Push not supported here"); pushBtn.disabled = true; return; }
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) { setNote("此浏览器不支持推送"); pushBtn.disabled = true; return; }
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  if (isIOS && !standalone) { setNote("Add to Home Screen first, then come back"); pushBtn.disabled = true; return; }
+  if (isIOS && !standalone) { setNote("先添加到主屏幕，再回来打开"); pushBtn.disabled = true; return; }
   navigator.serviceWorker.register("sw.js").then((reg) => reg.pushManager.getSubscription()).then((sub) => {
-    if (sub) setNote("Subscribed before — tap to re-sync with server");
+    if (sub) setNote("之前已订阅 — 点一下与服务器重新同步");
     // 无订阅时默认文案保留，由用户按下按钮来真开
-  }).catch(() => setNote("Push not supported here"));
+  }).catch(() => setNote("此浏览器不支持推送"));
 }
 
 // 横幅开不开、开什么样式，和 iOS 消息通知一样三档。行点击先出选择层，
@@ -432,10 +439,10 @@ function initPushUI() {
 async function ensurePush() {
   setErr("");
   try {
-    setNote("Subscribing…");
+    setNote("订阅中…");
     const reg = await navigator.serviceWorker.register("sw.js");
     const perm = await Notification.requestPermission();
-    if (perm !== "granted") { setNote(perm === "denied" ? "Blocked — enable in Settings" : "Not yet — try again"); return false; }
+    if (perm !== "granted") { setNote(perm === "denied" ? "已被拒绝 — 请在系统设置里开启" : "还没授权 — 再试一次"); return false; }
     let res = await fetch("/push/pubkey");
     if (!res.ok) throw new Error(`pubkey ${res.status} ${(await res.text()).slice(0, 120)}`);
     const key = await res.text();
@@ -565,8 +572,8 @@ if (keepSheet && keepNote && keepClose && keepNotif) {
     const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
     keepNote.textContent = iOS && !standalone
-      ? "Add to Home Screen in Safari's Share menu, then reopen from the icon."
-      : "Add to Home Screen from your browser menu, so Leo can reach you.";
+      ? "在 Safari 的分享菜单里「添加到主屏幕」，再从图标打开。"
+      : "从浏览器菜单「添加到主屏幕」，Leo 才能找到你。";
     keepSheet.hidden = false;
   }, { once: true });
 }

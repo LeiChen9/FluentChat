@@ -2,8 +2,8 @@
 import { el } from "./dom.js?v=1";
 
 const CHAPTERS = {
-  survival: { label: "Start here", level: "A2" },
-  expression: { label: "For work", level: "B1" },
+  survival: { label: "从这里开始", level: "A2" },
+  expression: { label: "工作实战", level: "B1" },
 };
 
 export function initClass({ back, backTopic, showTopic, call }) {
@@ -27,7 +27,7 @@ export function initClass({ back, backTopic, showTopic, call }) {
       render(data);
     } catch (e) {
       body.replaceChildren();
-      body.append(el("p", "class-empty", `Class unavailable: ${e.message}`));
+      body.append(el("p", "class-empty", `课堂加载失败：${e.message}`));
     }
   }
 
@@ -61,7 +61,7 @@ export function initClass({ back, backTopic, showTopic, call }) {
     text.append(el("b", "", u.title), el("i", "", u.can_do));
     const chev = el("span", "class-topic__chev", "›");
     chev.setAttribute("aria-hidden", "true");
-    const meta = u.n >= 1 ? `5 min · 练过 ${u.n} 次` : "5 min · voice";
+    const meta = u.n >= 1 ? `5 分钟 · 练过 ${u.n} 次` : "5 分钟 · 语音";
     btn.append(text, el("span", "class-topic__meta", meta), chev);
     btn.addEventListener("click", () => openTopic(u));
     return btn;
@@ -70,7 +70,7 @@ export function initClass({ back, backTopic, showTopic, call }) {
   function openTopic(u) {
     topic = u;
     const level = CHAPTERS[u.chapter]?.level || "A2";
-    topicKicker.textContent = `Lesson ${lessonNo(u.id)} · ${level} · 5 min`;
+    topicKicker.textContent = `第 ${lessonNo(u.id)} 课 · ${level} · 5 分钟`;
     topicBody.replaceChildren();
     topicBody.dataset.chapter = u.chapter || "expression";
 
@@ -82,7 +82,7 @@ export function initClass({ back, backTopic, showTopic, call }) {
     const hero = el("section", "class-topic-hero");
     const meta = el("div", "class-topic-hero__top");
     meta.append(
-      el("p", "class-topic-hero__label", "Today's scenario"),
+      el("p", "class-topic-hero__label", "今天的场景"),
       el("span", "class-topic-hero__badge", `${level} · 5 min`),
     );
     hero.append(
@@ -100,12 +100,12 @@ export function initClass({ back, backTopic, showTopic, call }) {
         li.append(check, el("span", "", outcome));
         list.append(li);
       }
-      hero.append(el("p", "class-topic-outcomes-label", "By the end, you can"), list);
+      hero.append(el("p", "class-topic-outcomes-label", "这节课你能做到"), list);
     }
     topicBody.append(hero);
 
     if (questions.length) {
-      const sec = section("Fiona will ask", "?");
+      const sec = section("Fiona 会这样问", "?");
       const list = el("ol", "class-questions");
       for (const [i, question] of questions.entries()) {
         const li = el("li");
@@ -117,7 +117,7 @@ export function initClass({ back, backTopic, showTopic, call }) {
     }
 
     if (phrases.length) {
-      const sec = section("Phrases to borrow", "“");
+      const sec = section("可以借用的表达", "“");
       const list = el("div", "class-phrase-list");
       for (const phrase of phrases) {
         const card = el("article", "class-phrase");
@@ -136,13 +136,13 @@ export function initClass({ back, backTopic, showTopic, call }) {
       const card = el("section", "class-topic-challenge");
       if (lesson.challenge) {
         card.append(
-          el("p", "class-topic-challenge__label", "Your 5-minute challenge"),
+          el("p", "class-topic-challenge__label", "你的 5 分钟挑战"),
           el("p", "class-topic-challenge__text", lesson.challenge),
         );
       }
       if (lesson.prep) {
         const prep = el("div", "class-topic-challenge__prep");
-        prep.append(el("span", "", "Before you call"), el("p", "", lesson.prep));
+        prep.append(el("span", "", "打电话前"), el("p", "", lesson.prep));
         card.append(prep);
       }
       topicBody.append(card);

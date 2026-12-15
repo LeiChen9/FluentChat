@@ -22,7 +22,7 @@ TURN_TTL_MS = 120_000
 JOB_LEASE_MS = 180_000
 TICK_MS = 300_000
 ENSURE_MS = 600_000
-JOB_MAX_ATTEMPTS = {"reply": 6, "burst": 4, "proactive": 4,
+JOB_MAX_ATTEMPTS = {"reply": 6, "burst": 4, "proactive": 4, "welcome": 3,
                     "proactive_tick": 5, "life_day": 4,
                     "moment_canon": 3, "moment_echo": 3,
                     "moment_react": 3, "moment_reply": 3}
@@ -386,7 +386,7 @@ async def claim_jobs(env, now: int, limit: int = 8) -> list:
 async def due_job(env, user: str, unit: str, now: int):
     return await _first(env,
         "SELECT * FROM jobs WHERE user=? AND unit=? AND state='pending' AND due_at<=? "
-        "AND kind IN ('reply','burst','proactive') ORDER BY due_at LIMIT 1",
+        "AND kind IN ('reply','burst','proactive','welcome') ORDER BY due_at LIMIT 1",
         user, unit, now)
 
 

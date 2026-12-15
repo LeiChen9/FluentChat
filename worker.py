@@ -145,6 +145,15 @@ BURST_REQ = (
     "(Follow-up turn: you just texted and, like a real friend, you want to add one "
     "quick thing. 1-2 short casual lines. Don't start a big new topic.)"
 )
+WELCOME_REQ = (
+    "(First message ever: this person just joined and hasn't said anything yet. "
+    "You text first, like a friend who just added them. Greet them in one short "
+    "line, let a little of your own day show, and leave one easy thing to answer. "
+    "Do not mention the app, learning English, or that you were told to say hi.)"
+)
+WELCOME_FALLBACK = (
+    "hey — you just joined? i'm Leo. what do you do when you're not working?"
+)
 
 
 async def _auth_route(fn, request) -> Response:
@@ -234,6 +243,7 @@ def clean_review(data) -> dict:
         "good": ls(data.get("good")),
         "improve": ls(data.get("improve")),
         "focus": ls(data.get("focus")),
+        "carry": s(data.get("carry"), 200),
         "lines": lines[:60],
     }
 
@@ -246,7 +256,7 @@ def call_review_messages(turns: list[dict], prior: str = "") -> list[dict]:
     body = "# 通话转写\n" + "\n".join(lines)
     if prior:
         body += ("\n\n# 上次的练习重点\n" + prior +
-                 "\n如果这次转写里体现了这一点，在 overall 或 improve 里点一句；没体现就别硬提。")
+                 "\n把这次有没有体现这一点写进 carry；没体现也如实说，别硬提。")
     return [
         {"role": "system", "content": read_prompt("call_review")},
         {"role": "user", "content": body},
@@ -692,7 +702,7 @@ class Default(WorkerEntrypoint):
                 trace.append(f"groq={gstt}")
                 if gtext:
                     transcript = gtext
-            text = transcript or "Voice message"
+            text = transcript or ""
             mid, st, wake, due = await _store_user_message(
                 self.env, user, unit, text, now, tz, kind="voice",
                 client_id=client_id, dur=dur, log=" ".join(trace))
@@ -755,6 +765,10 @@ class Default(WorkerEntrypoint):
             await _migrate(self.env, user)
             now = convo.now_ms()
             tz = int((await convo.prefs(self.env, user))["tz_offset"])
+            if not await convo.has_messages(self.env, user):
+                await convo.ensure_job(self.env, user, "persona-leo", "welcome",
+                                       f"welcome:{user}", now, now)
+                await self._kick_due(self.env, user, "persona-leo")
             units = sorted(PERSONAS)
             convs = await convo.load_all(self.env, user, units, now)
             unread = await convo.unread_many(self.env, user, units)
@@ -804,6 +818,53 @@ class Default(WorkerEntrypoint):
                                    hidden=1 if practice else 0)
             await moments.schedule_echo(self.env, user, unit, now)
             return Response.json({"ok": True})
+
+        if request.method == "GET" and path.endswith("/calls"):
+            if not user:
+                return Response.json({"error": "请先登录"}, status=401)
+            res = await self.env.DB.prepare(
+                "SELECT c.unit unit, c.text text, c.dur dur, c.t t, c.client_id cid, "
+                "r.text review FROM messages c LEFT JOIN messages r "
+                "ON r.user=c.user AND r.kind='review' AND r.client_id='rev:'||c.client_id "
+                "WHERE c.user=? AND c.kind='call' ORDER BY c.id DESC LIMIT 50"
+            ).bind(user).all()
+            out = []
+            for r in res.results:
+                cid = r["cid"] or ""
+                try:
+                    review = json.loads(r["review"]) if r["review"] else None
+                except Exception:
+                    review = None
+                unit = r["unit"]
+                out.append({"id": cid, "unit": unit, "name": NAMES.get(unit, unit),
+                            "text": r["text"], "dur": int(r["dur"] or 0),
+                            "t": int(r["t"] or 0), "review": review})
+            return Response.json({"calls": out})
+
+        if request.method == "GET" and path.endswith("/metrics"):
+            if not user:
+                return Response.json({"error": "请先登录"}, status=401)
+            pro = await self.env.DB.prepare(
+                "SELECT COUNT(*) n, COALESCE(SUM(EXISTS(SELECT 1 FROM messages m "
+                "WHERE m.user=jobs.user AND m.unit=jobs.unit AND m.role='me' AND m.kind='text' "
+                "AND m.t>jobs.updated_at AND m.t<jobs.updated_at+86400000)),0) r "
+                "FROM jobs WHERE kind='proactive' AND state='done'").first()
+            stats = await self.env.DB.prepare(
+                "SELECT COUNT(*) c, COALESCE(SUM(dur),0) ms, "
+                "COALESCE(SUM(CASE WHEN text LIKE 'Class call%' THEN 1 ELSE 0 END),0) cc, "
+                "COUNT(DISTINCT CASE WHEN text LIKE 'Class call%' THEN user END) cu "
+                "FROM messages WHERE kind='call'").first()
+            got = await self.env.DB.prepare(
+                "SELECT COUNT(DISTINCT user) n FROM conversations "
+                "WHERE proactive_sent>0 OR proactive_last_at>0").first()
+            notif = await self.env.DB.prepare("SELECT notif, COUNT(*) n FROM prefs GROUP BY notif").all()
+            return Response.json({
+                "proactive": {"sent": pro["n"], "replied_24h": pro["r"]},
+                "users": {"registered": len(await auth.load_users()), "got_proactive": got["n"]},
+                "class": {"calls": stats["cc"], "users": stats["cu"]},
+                "notif": {r["notif"]: r["n"] for r in notif.results},
+                "voice_minutes": stats["ms"] // 60000,
+            })
 
         # ── presence ─────────────────────────────────────────────────────
         if request.method == "POST" and (path.endswith("/ping") or path.endswith("/away")):
@@ -919,6 +980,15 @@ class Default(WorkerEntrypoint):
             if unit in UNITS:
                 await classwork.mark(self.env, user, unit, convo.now_ms(),
                                      focus="；".join(review.get("focus") or []))
+            raw_cid = str(body.get("call_id") or "")[:64]
+            if VOICE_ID_RE.fullmatch(raw_cid):
+                store_unit = "persona-Fiona" if unit in UNITS else unit
+                await self.env.DB.prepare(
+                    "INSERT INTO messages(user,unit,role,kind,text,t,client_id,hidden) "
+                    "VALUES(?,?,'ai','review',?,?,?,1) "
+                    "ON CONFLICT(user,unit,client_id) DO UPDATE SET text=excluded.text,t=excluded.t"
+                ).bind(user, store_unit, json.dumps(review, ensure_ascii=False),
+                       convo.now_ms(), f"rev:{raw_cid}").run()
             return Response.json(review)
 
         # ── profile ──────────────────────────────────────────────────────
@@ -1226,7 +1296,10 @@ class Default(WorkerEntrypoint):
             await convo.retry(env, job, now, "contact missing")
             return
         conv = await convo.load(env, user, unit, now)
-        if convo.status(contact, conv, user, unit, now, tz) == "offline":
+        if kind == "welcome" and await convo.has_messages(env, user):
+            await convo.finish(env, job["id"], now)
+            return
+        if kind != "welcome" and convo.status(contact, conv, user, unit, now, tz) == "offline":
             due = convo.wake_at(contact, now, tz) + (convo.reply_delay(contact, "active") or 5000)
             await convo.defer(env, job, due, now)
             return
@@ -1249,6 +1322,10 @@ class Default(WorkerEntrypoint):
                              "content": PRO_REQ_LOW if unans >= 1 else PRO_REQ})
             elif kind == "burst":
                 msgs.append({"role": "user", "content": BURST_REQ})
+            elif kind == "welcome":
+                if msgs and msgs[-1].get("content") == "(Wait for the user to start.)":
+                    msgs.pop()
+                msgs.append({"role": "user", "content": WELCOME_REQ})
             out = await run_chain(msgs)
             parsed = parse_chat(out.get("content") or "")
             allow = learner.allow_for(learned["band"])
@@ -1264,7 +1341,7 @@ class Default(WorkerEntrypoint):
                 {"reply": parsed["reply"], "energy": parsed["energy"]}))
             if not parts:
                 raise RuntimeError("empty reply")
-            if kind == "proactive" and len(parts) > 1:
+            if kind in ("proactive", "welcome") and len(parts) > 1:
                 parts = [" ".join(parts)]
             done = convo.now_ms()
             glow = int((contact.get("glow") or 15) * 60_000)
@@ -1285,7 +1362,32 @@ class Default(WorkerEntrypoint):
         except Exception as e:
             await convo.release_turn(env, user, unit, turn, now)
             print(f"[turn] {user}/{unit} failed: {type(e).__name__}: {str(e)[:160]}")
-            await convo.retry(env, job, now, f"{type(e).__name__}: {str(e)[:160]}")
+            if (kind == "welcome"
+                    and int(job.get("attempts") or 0) >= convo.JOB_MAX_ATTEMPTS.get("welcome", 3)):
+                await self._welcome_fallback(env, user)
+                await convo.finish(env, job["id"], convo.now_ms())
+            else:
+                if (kind == "reply"
+                        and int(job.get("attempts") or 0) >= int(job.get("max_attempts") or 4)):
+                    last = await convo.last_text(env, user, unit)
+                    if last and last["role"] == "me":
+                        await convo.append(env, user, unit, "ai",
+                                           "抱歉，我这边刚才卡住了，晚点再找你。", now,
+                                           kind="text", client_id=f"fail:{job['id']}")
+                        await self._push_unit(env, user, unit)
+                await convo.retry(env, job, now, f"{type(e).__name__}: {str(e)[:160]}")
+
+    async def _welcome_fallback(self, env, user: str) -> None:
+        """模型链始终失败时的兜底：保证新用户一定收到第一条，绝不静默。"""
+        now = convo.now_ms()
+        await convo.ensure(env, user, "persona-leo", now)
+        await env.DB.prepare(
+            "INSERT INTO messages(user,unit,role,kind,text,t,client_id) "
+            "VALUES(?,?,'ai','text',?,?,?) "
+            "ON CONFLICT(user,unit,client_id) DO NOTHING"
+        ).bind(user, "persona-leo", WELCOME_FALLBACK, now,
+               f"welcome-fallback:{user}").run()
+        await self._push_unit(env, user, "persona-leo")
 
     async def _maybe_burst(self, env, user, unit, contact, job, now, follow=False):
         chance, cap = contact.get("burst") or [0, 0]

@@ -7,8 +7,8 @@ const SLIDES = [
     art: `<img class="intro__icon" src="assets/FluentChat.png" alt="">`,
   },
   {
-    en: "Friends text first.",
-    zh: "不用你先开口，他们会主动来找你。",
+    en: "Leo texts first.",
+    zh: "不用你先开口，Leo 会主动来找你。",
     art: `<div class="intro__push"><span class="intro__push-app">FluentChat · now</span><b>Leo</b><p>Yo — you around? just saw something weird.</p></div>`,
   },
   {
@@ -17,8 +17,8 @@ const SLIDES = [
     art: `<div class="intro__talk"><div class="intro__talk-row"><img class="intro__av-lg" src="assets/contacts/sam/avatar.png" alt=""><span><b>Sam</b><i>Voice call · 00:42</i></span></div><div class="intro__review"><p class="intro__review-label">Review notes</p><p class="intro__review-text">Clear and friendly. Try “I take the bus to work” next time.</p></div></div>`,
   },
   {
-    en: "Fiona runs a small class.",
-    zh: "Fiona 开了个服务号小课堂，想练话题可以去试试。",
+    en: "Talk with friends. Practise with Fiona's Class.",
+    zh: "想随便聊就找朋友；想练一个话题，就上 Fiona 的五分钟小课。",
     art: `<div class="intro__class"><img class="intro__av-lg" src="assets/contacts/Fiona/avatar.png" alt=""><div class="intro__rows"><span><b>Meet Me</b><i>5 min · voice</i></span><span><b>At Work</b><i>5 min · voice</i></span></div></div>`,
   },
 ];

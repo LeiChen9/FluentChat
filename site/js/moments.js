@@ -1,7 +1,7 @@
 // 朋友圈：global canon + 当前用户 overlay；文字、点赞、评论都在这里。
 import { el } from "./dom.js?v=1";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { fmtRowTime } from "./live.js?v=20261129-15";
+import { fmtRowTime } from "./live.js?v=20261210-08";
 
 const DEFAULT_AVATAR = "assets/npc-cat.webp";
 
@@ -37,12 +37,12 @@ export function initMoments() {
       const byUnit = new Map((people || []).map((p) => [p.id, p]));
       const rows = Array.isArray(data.moments) ? data.moments : [];
       if (!rows.length) {
-        list.append(el("p", "moment-empty", "It's quiet today."));
+        list.append(el("p", "moment-empty", "今天很安静。"));
         return;
       }
       for (const m of rows) list.append(card(m, byUnit));
     } catch {
-      list.replaceChildren(el("p", "moment-empty", "Moments are quiet right now."));
+      list.replaceChildren(el("p", "moment-empty", "朋友圈暂时很安静。"));
     } finally {
       loading = false;
     }
@@ -101,7 +101,7 @@ export function initMoments() {
       } catch {}
     });
 
-    const toggle = el("button", "moment__act", "Comment");
+    const toggle = el("button", "moment__act", "评论");
     toggle.type = "button";
     const actions = el("div", "moment__actions");
     actions.append(like, toggle);
@@ -127,9 +127,9 @@ export function initMoments() {
     reply.hidden = true;
     const replyInput = el("input", "moment__reply-input");
     replyInput.type = "text";
-    replyInput.placeholder = "Write a comment…";
+    replyInput.placeholder = "写条评论…";
     replyInput.maxLength = 500;
-    const replySend = el("button", "moment__reply-send", "Send");
+    const replySend = el("button", "moment__reply-send", "发送");
     replySend.type = "submit";
     reply.append(replyInput, replySend);
     reply.addEventListener("submit", async (e) => {

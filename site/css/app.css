@@ -675,6 +675,13 @@ button {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.review__carry {
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  border-bottom: 0.5px solid rgba(71, 112, 63, 0.22);
+}
 .chat-bar {
   flex: 0 0 auto;
   display: flex;
@@ -1566,6 +1573,33 @@ button {
   color: #fff;
   font-size: 13px;
   font-weight: 600;
+}
+/* 额度条：语音用量 / cap；满格换警示色 */
+.me-member__bar {
+  display: block;
+  height: 4px;
+  margin-top: 7px;
+  border-radius: 999px;
+  background: rgba(62, 54, 46, 0.12);
+  overflow: hidden;
+}
+.me-member__bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width 0.3s var(--soft), background 0.3s var(--soft);
+}
+.me-member__bar.is-full > i { background: #b25d2f; }
+
+button.msg--quota {
+  display: block;
+  margin: 8px auto;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(178, 93, 47, 0.12);
+  color: #b25d2f;
 }
 
 /* 没上传头像时显示首字母，别留空盘 */

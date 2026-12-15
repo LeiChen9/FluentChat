@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261208-21">
+<link rel="stylesheet" href="css/app.css?v=20261210-02">
 </head>
 <body>
 <div class="app">
@@ -20,18 +20,18 @@
     <!-- ── 聊天列表：persona 好友的会话，像 LINE 聊天页 ── -->
     <section class="view is-active" id="view-chats">
       <header class="page-head">
-        <h1 class="page-title">Chats</h1>
+        <h1 class="page-title">聊天</h1>
       </header>
       <div class="nudge" id="nudge" hidden>
         <button class="nudge__main" id="nudge-enable" type="button">
-          <b>Turn on notifications</b><i>So Leo can reach you when you're away.</i>
+          <b>开启通知</b><i>不在时 Leo 才能找到你。</i>
         </button>
         <button class="nudge__x" id="nudge-close" type="button" aria-label="Dismiss"></button>
       </div>
       <!-- 麦克风权限提醒：与通知提醒同一位置 -->
       <div class="nudge" id="mic-nudge" hidden>
         <button class="nudge__main" id="mic-enable" type="button">
-          <b>Enable microphone</b><i>Voice messages need mic access. Tap to allow.</i>
+          <b>开启麦克风</b><i>语音消息需要麦克风权限，点一下允许。</i>
         </button>
         <button class="nudge__x" id="mic-close" type="button" aria-label="Dismiss"></button>
       </div>
@@ -52,7 +52,7 @@
 
         <span class="chat-id">
           <b>Fiona's Class</b>
-          <i>English, one topic at a time</i>
+          <i>一次一个话题，五分钟英语</i>
         </span>
       </header>
 
@@ -85,15 +85,15 @@
             <path d="M6.8 3.6c.6-.6 1.6-.6 2.2 0l2 2c.6.6.6 1.6 0 2.2l-1.2 1.2c.9 1.7 2.3 3.1 4 4l1.2-1.2c.6-.6 1.6-.6 2.2 0l2 2c.6.6.6 1.6 0 2.2l-1.3 1.3c-.8.8-2 1.1-3.1.7C9.5 16.6 6.2 13.3 4 8.6c-.4-1.1-.1-2.3.7-3.1l2.1-1.9Z" fill="currentColor"/>
           </svg>
         </button>
-        <p class="class-call__hint">5 min · voice</p>
+        <p class="class-call__hint">5 分钟 · 语音</p>
       </footer>
     </section>
 
     <!-- ── 通话记录：每次通话一条，点进去看转写和点评 ── -->
     <section class="view" id="view-calls" hidden>
       <header class="page-head">
-        <h1 class="page-title">Voice Calls</h1>
-        <p class="page-sub">Call transcripts, line by line</p>
+        <h1 class="page-title">通话记录</h1>
+        <p class="page-sub">转写逐句可看，点开有点评</p>
       </header>
       <ul class="row-list" id="call-list"></ul>
     </section>
@@ -101,12 +101,12 @@
     <!-- ── 朋友圈：canon + 当前用户 overlay，前端只渲染 /moments ── -->
     <section class="view" id="view-moments" hidden>
       <header class="moments-bar">
-        <h1 class="moments-bar__title">Moments</h1>
+        <h1 class="moments-bar__title">朋友圈</h1>
         <button class="moments-bar__add" id="moment-compose-open" type="button" aria-label="New moment">+</button>
       </header>
       <div class="moments-cover">
         <div class="moments-cover__me">
-          <b id="moment-me-name">You</b>
+          <b id="moment-me-name">我</b>
           <img class="moment__av" id="moment-me-av" src="assets/npc-cat.webp" alt="">
         </div>
       </div>
@@ -114,12 +114,12 @@
 
       <form class="moment-composer" id="moment-form" hidden>
         <header class="moment-composer__bar">
-          <button type="button" id="moment-compose-cancel">Cancel</button>
-          <b>New moment</b>
-          <button type="submit" id="moment-send">Post</button>
+          <button type="button" id="moment-compose-cancel">取消</button>
+          <b>发一条</b>
+          <button type="submit" id="moment-send">发布</button>
         </header>
         <textarea id="moment-input" rows="4" maxlength="500"
-                  placeholder="What's on your mind?" aria-label="Share a moment"></textarea>
+                  placeholder="想说点什么？" aria-label="Share a moment"></textarea>
       </form>
     </section>
 
@@ -149,7 +149,7 @@
       </header>
 
       <div class="chat-body" id="chat-body">
-        <p class="chat-day">Today</p>
+        <p class="chat-day">今天</p>
         <!-- 气泡 / 复盘卡片由 live.js 注入 -->
       </div>
 
@@ -167,9 +167,9 @@
           </svg>
         </button>
         <div class="chat-well">
-          <textarea class="chat-input" id="chat-input" rows="1" placeholder="Message…"
+          <textarea class="chat-input" id="chat-input" rows="1" placeholder="发消息…"
                     enterkeyhint="send" autocomplete="off" aria-label="Message"></textarea>
-          <button class="chat-hold" id="chat-hold" type="button" hidden>Hold to talk</button>
+          <button class="chat-hold" id="chat-hold" type="button" hidden>按住 说话</button>
         </div>
         <button class="chat-send" id="chat-send" type="submit" aria-label="Send" disabled>
           <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -206,7 +206,7 @@
         <span class="avatar chat-av" id="call-detail-av"><img src="assets/npc-cat.webp" alt=""></span>
 
         <span class="chat-id">
-          <b id="call-detail-name">Call</b>
+          <b id="call-detail-name">通话</b>
           <i id="call-detail-meta"></i>
         </span>
       </header>
@@ -217,7 +217,7 @@
     <!-- ── Me：头像区 + 用量 / 订阅 / 设置 三张统一分组卡片 ── -->
     <section class="view view--center" id="view-me" hidden>
       <header class="page-head">
-        <h1 class="page-title">Me</h1>
+        <h1 class="page-title">我</h1>
       </header>
 
       <!-- 头像区：无卡片，直接铺在背景上 -->
@@ -234,23 +234,23 @@
 
       <!-- 主角：你现在能做什么（真实能力 = 成就感） -->
       <div class="me-hero" id="me-hero">
-        <p class="me-hero__label">You can now</p>
+        <p class="me-hero__label">你现在能</p>
         <ul class="me-hero__list" id="me-abilities">
-          <li>Your first conversation is 5 minutes away.</li>
+          <li>第一段对话只差 5 分钟。</li>
         </ul>
         <div class="me-journey" id="me-journey" hidden>
-          <span class="me-journey__node" data-stage="start">Start here</span>
+          <span class="me-journey__node" data-stage="start">从这里开始</span>
           <span class="me-journey__track"></span>
-          <span class="me-journey__node" data-stage="work">For work</span>
+          <span class="me-journey__node" data-stage="work">工作实战</span>
         </div>
       </div>
 
       <!-- 下一步：给盼头 -->
       <div class="me-next" id="me-next" hidden>
-        <p class="me-next__label">Next up</p>
+        <p class="me-next__label">下一节</p>
         <p class="me-next__title" id="me-next-title"></p>
         <p class="me-next__can" id="me-next-can"></p>
-        <button class="me-next__go" id="me-next-go" type="button">Practice · 5 min</button>
+        <button class="me-next__go" id="me-next-go" type="button">练习 · 5 分钟</button>
       </div>
 
       <!-- 会员：有质感但克制的一块，不夹在设置里 -->
@@ -258,21 +258,22 @@
         <span class="me-member__mark" aria-hidden="true">✦</span>
         <span class="me-member__text">
           <b>FluentChat Plus</b>
-          <i id="sub-line">Free plan · more voice &amp; unlimited text</i>
+          <i id="sub-line">免费版 · 语音有限，文字无限</i>
+          <span class="me-member__bar" id="sub-bar"><i></i></span>
         </span>
-        <span class="me-member__action" id="sub-cta-label">Upgrade</span>
+        <span class="me-member__action" id="sub-cta-label">升级</span>
       </button>
 
       <!-- 设置：账户项，行间发丝线 -->
       <div class="me-group">
         <button class="me-row" id="push-enable" type="button">
-          <span class="me-row__text"><b>Notifications</b><i id="push-note">Off — tap to enable lock-screen push</i></span>
+          <span class="me-row__text"><b>通知</b><i id="push-note">已关闭 — 点这里开启锁屏推送</i></span>
           <svg class="me-row__chev" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M9.5 5.5 16 12l-6.5 6.5" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </button>
         <button class="me-row" id="logout-row" type="button">
-          <span class="me-row__text"><b>Sign out</b><i>End this device's session</i></span>
+          <span class="me-row__text"><b>退出登录</b><i>结束本设备的登录状态</i></span>
         </button>
       </div>
 
@@ -286,21 +287,21 @@
          已登记 Web Push —— 所以选某一档时顺带走一次订阅登记。 -->
     <div class="sheet" id="notif-sheet" hidden>
       <div class="sheet__card" role="dialog" aria-label="Notifications">
-        <b class="sheet__title">Banners</b>
-        <button class="sheet__opt" data-notif="off" type="button"><b>Off</b><i>No banners</i></button>
-        <button class="sheet__opt" data-notif="ticker" type="button"><b>Ticker only</b><i>Banner says who — not what</i></button>
-        <button class="sheet__opt" data-notif="preview" type="button"><b>Message preview</b><i>Banner shows the message text</i></button>
-        <button class="sheet__ghost" id="notif-sheet-close" type="button">Cancel</button>
+        <b class="sheet__title">横幅通知</b>
+        <button class="sheet__opt" data-notif="off" type="button"><b>关闭</b><i>不显示横幅</i></button>
+        <button class="sheet__opt" data-notif="ticker" type="button"><b>仅提示来人</b><i>只显示是谁，不显示内容</i></button>
+        <button class="sheet__opt" data-notif="preview" type="button"><b>显示消息内容</b><i>横幅直接显示消息文字</i></button>
+        <button class="sheet__ghost" id="notif-sheet-close" type="button">取消</button>
       </div>
     </div>
 
     <!-- 首条消息后一次性提醒：装主屏 + 开通知，Leo 才找得到你 -->
     <div class="sheet" id="keep-sheet" hidden>
       <div class="sheet__card" role="dialog" aria-label="Keep Leo close">
-        <b class="sheet__title">Keep Leo close</b>
+        <b class="sheet__title">保持联系</b>
         <p class="keep__note" id="keep-note"></p>
-        <button class="sheet__opt" id="keep-notif" type="button"><b>Turn on notifications</b><i>Lock-screen messages from Leo</i></button>
-        <button class="sheet__ghost" id="keep-close" type="button">Later</button>
+        <button class="sheet__opt" id="keep-notif" type="button"><b>开启通知</b><i>Leo 的锁屏消息</i></button>
+        <button class="sheet__ghost" id="keep-close" type="button">稍后</button>
       </div>
     </div>
 
@@ -308,7 +309,7 @@
     <div class="call" id="call" hidden>
       <span class="avatar call-av" id="call-av"><img src="assets/npc-cat.webp" alt=""></span>
       <p class="call__name" id="call-name">Unit</p>
-      <p class="call__state" id="call-state">Connecting…</p>
+      <p class="call__state" id="call-state">连接中…</p>
       <p class="call__said" id="call-said"></p>
       <button class="call__end" id="call-end" type="button" aria-label="End call">
         <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -323,14 +324,14 @@
   <div class="auth" id="auth" hidden>
     <form class="auth__card" id="auth-form">
       <b class="auth__title">FluentChat</b>
-      <input class="auth__input" id="auth-user" maxlength="24" placeholder="Username"
+      <input class="auth__input" id="auth-user" maxlength="24" placeholder="用户名"
              autocomplete="username" autocapitalize="none" required>
-      <input class="auth__input" id="auth-pass" type="password" placeholder="Password"
+      <input class="auth__input" id="auth-pass" type="password" placeholder="密码"
              autocomplete="current-password" required>
       <i class="auth__err" id="auth-err"></i>
       <div class="auth__row">
-        <button class="auth__primary" type="submit">Sign in</button>
-        <button class="auth__ghost" type="button" id="auth-reg">Register</button>
+        <button class="auth__primary" type="submit">登录</button>
+        <button class="auth__ghost" type="button" id="auth-reg">注册</button>
       </div>
     </form>
   </div>
@@ -341,14 +342,14 @@
       <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
         <path d="M9 4.5h10a6 6 0 0 1 6 6v3.5a6 6 0 0 1-6 6h-3.6l-5.4 3.2V20H9a6 6 0 0 1-6-6v-3.5a6 6 0 0 1 6-6Z" fill="currentColor"/>
       </svg>
-      <span>Chats</span>
+      <span>聊天</span>
     </button>
 
     <button class="tab" role="tab" data-view="calls" aria-controls="view-calls">
       <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
         <path d="M7.8 4.6c.7-.7 1.9-.7 2.6 0l2.3 2.3c.7.7.7 1.9 0 2.6l-1.4 1.4a12.4 12.4 0 0 0 4.6 4.6l1.4-1.4c.7-.7 1.9-.7 2.6 0l2.3 2.3c.7.7.7 1.9 0 2.6l-1.5 1.5c-.9.9-2.3 1.3-3.6.8-5-1.9-8.9-5.8-10.8-10.8-.5-1.3-.1-2.7.8-3.6l1.7-1.7Z" fill="currentColor"/>
       </svg>
-      <span>Calls</span>
+      <span>通话</span>
     </button>
 
     <button class="tab" role="tab" data-view="moments" aria-controls="view-moments">
@@ -357,7 +358,7 @@
         <circle cx="14" cy="14" r="3.4" fill="#faf6ee"/>
         <rect x="17.6" y="9.4" width="2.2" height="2.2" rx=".6" fill="#faf6ee"/>
       </svg>
-      <span>Moments</span>
+      <span>朋友圈</span>
     </button>
 
     <button class="tab" role="tab" data-view="me" aria-controls="view-me">
@@ -365,11 +366,11 @@
         <circle cx="14" cy="9.8" r="4.8" fill="currentColor"/>
         <path d="M14 16.6c-4.7 0-8.5 3.2-8.5 7.1v.8h17v-.8c0-3.9-3.8-7.1-8.5-7.1Z" fill="currentColor"/>
       </svg>
-      <span>Me</span>
+      <span>我</span>
     </button>
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261208-09"></script>
+<script type="module" src="js/app.js?v=20261210-11"></script>
 </body>
 </html>

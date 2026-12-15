@@ -67,7 +67,7 @@ async function runReview(rec) {
     const res = await fetch("/call-review", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: rec.unit, turns }),
+      body: JSON.stringify({ unit: rec.unit, turns, call_id: rec.id }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || !data || typeof data !== "object" || !data.overall) {
@@ -83,6 +83,28 @@ async function runReview(rec) {
   ui?.changed();
 }
 
+// 跨设备合并：服务端 kind='call' + rev: 点评（GET /calls），本地缺的补建。
+async function syncServer() {
+  try {
+    const d = await (await fetch("/calls")).json();
+    if (!Array.isArray(d.calls)) return;
+    const arr = load();
+    let dirty = false;
+    for (const s of d.calls) {
+      if (!s.id) continue;
+      const local = arr.find((r) => r.id === s.id);
+      if (local) {
+        if (!local.review && s.review) { local.review = s.review; dirty = true; }
+        continue;
+      }
+      arr.push({ ...s, start: s.t, turns: [],
+        practice: (s.text || "").startsWith("Class call") });
+      dirty = true;
+    }
+    if (dirty) persist(arr.sort((a, b) => (b.start || 0) - (a.start || 0)));
+  } catch {}
+}
+
 export function initCalls({ show, back }) {
   const listEl = document.getElementById("call-list");
   const nameEl = document.getElementById("call-detail-name");
@@ -93,10 +115,10 @@ export function initCalls({ show, back }) {
 
   const preview = (rec) => {
     if (rec.review?.overall) return rec.review.overall;
-    if (state.get(rec.id) === "loading") return "Writing your review…";
+    if (state.get(rec.id) === "loading") return "点评生成中…";
     if (state.get(rec.id) === "error") return "点评生成失败 — 点开可重试";
-    if (!(rec.turns || []).some((t) => t.who === "me")) return "No spoken lines";
-    return "No review yet";
+    if (!(rec.turns || []).some((t) => t.who === "me")) return "这次通话你没说话";
+    return "还没有点评";
   };
 
   function renderList() {
@@ -105,7 +127,7 @@ export function initCalls({ show, back }) {
     if (!arr.length) {
       const li = document.createElement("li");
       li.className = "call-empty";
-      li.textContent = "No calls yet — tap the phone in a chat to call a friend.";
+      li.textContent = "还没有通话 — 去聊天页点右上角电话打给朋友。";
       listEl.append(li);
       return;
     }
@@ -118,7 +140,7 @@ export function initCalls({ show, back }) {
         `<img class="row__av" alt="">` +
         `<span class="row__text"><b></b><i></i></span>` +
         `<span class="row__time"></span>`;
-      btn.querySelector(".row__av").src = rec.avatar || "";
+      btn.querySelector(".row__av").src = rec.avatar || "assets/npc-cat.webp";
       btn.querySelector("b").textContent = rec.name || rec.unit;
       btn.querySelector("i").textContent = `${fmtDur(rec.dur)} · ${clip(preview(rec))}`;
       btn.querySelector(".row__time").textContent = fmtWhen(rec.start);
@@ -170,17 +192,17 @@ export function initCalls({ show, back }) {
       pending.className = "review review--pending";
       const label = document.createElement("p");
       label.className = "review__label";
-      label.textContent = "Review in progress";
+      label.textContent = "点评生成中";
       const text = document.createElement("p");
       text.className = "review__text";
-      text.textContent = "Fiona is writing your review…";
+      text.textContent = "Fiona 正在写你的点评…";
       pending.append(label, text);
       bodyEl.append(pending);
     }
     if (rec.review) {
       const legend = document.createElement("p");
       legend.className = "call-legend";
-      legend.textContent = "Lines without a note already sound natural.";
+      legend.textContent = "没有批注的句子已经很自然了。";
       bodyEl.append(legend);
     }
 
@@ -197,9 +219,15 @@ export function initCalls({ show, back }) {
     if (rec.review) {
       const card = document.createElement("div");
       card.className = "review";
+      if (rec.review.carry) {
+        const carry = document.createElement("p");
+        carry.className = "review__text review__carry";
+        carry.textContent = rec.review.carry;
+        card.append(carry);
+      }
       const label = document.createElement("p");
       label.className = "review__label";
-      label.textContent = "Summary";
+      label.textContent = "总评";
       const overall = document.createElement("p");
       overall.className = "review__text";
       overall.textContent = rec.review.overall || "";
@@ -232,8 +260,9 @@ export function initCalls({ show, back }) {
     bodyEl.scrollTop = 0;
   }
 
-  function open(id, go) {
-    const rec = load().find((r) => r.id === id);
+  async function open(id, go) {
+    let rec = load().find((r) => r.id === id);
+    if (!rec) { await syncServer(); rec = load().find((r) => r.id === id); }
     if (!rec) return;
     openId = id;
     renderDetail(rec);
@@ -257,6 +286,6 @@ export function initCalls({ show, back }) {
 
   return {
     open: (id) => open(id, true),
-    refresh: renderList,
+    refresh: async () => { await syncServer(); renderList(); },
   };
 }

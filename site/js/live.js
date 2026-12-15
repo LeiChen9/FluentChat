@@ -4,7 +4,7 @@
 // 音频双向：AI 声音在浏览器直接播（24kHz PCM16），麦克风分片上行（16kHz PCM16）。
 
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { saveCall, fmtDur } from "./calls.js?v=20261114-6";
+import { saveCall, fmtDur } from "./calls.js?v=20261210-04";
 
 const WS_BASE =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage." +
@@ -27,7 +27,7 @@ export function fmtRowTime(ts) {
   return `${MONTHS[d.getMonth()]} ${n}${suf}`;
 }
 
-const STATUS_LABEL = { active: "Active", away: "Away", busy: "Busy", offline: "Offline" };
+const STATUS_LABEL = { active: "在线", away: "暂离", busy: "忙碌", offline: "离线" };
 
 export function initChat({ show, back, openCall, openClass }) {
   const nameEl = document.getElementById("chat-name");
@@ -295,14 +295,14 @@ export function initChat({ show, back, openCall, openClass }) {
     micNudge.hidden = micGranted || dismissed;
   }
   async function primeMic() {
-    if (!navigator.mediaDevices) { setChatState("Mic unavailable"); return; }
+    if (!navigator.mediaDevices) { setChatState("麦克风不可用"); return; }
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
       s.getTracks().forEach((t) => t.stop());
       micGranted = true;
       refreshMicNudge();
     } catch {
-      setChatState("Mic blocked — enable in Settings");
+      setChatState("麦克风被禁用 — 请在系统设置里开启");
     }
   }
 
@@ -351,7 +351,9 @@ export function initChat({ show, back, openCall, openClass }) {
         <span class="voice__dur">${fmtDur(m.dur || 0)}</span>
       </div>
       <p class="voice__text" hidden></p>`;
-    node.querySelector(".voice__text").textContent = m.text || "";
+    const textEl = node.querySelector(".voice__text");
+    textEl.textContent = m.text || "没听清这条语音";
+    if (!m.text) textEl.hidden = false;
     bindVoice(node, m);
     return mount(node);
   }
@@ -375,7 +377,7 @@ export function initChat({ show, back, openCall, openClass }) {
       }
       if (audio.paused) {
         audio.currentTime = 0;
-        audio.play().catch(() => setChatState("Can't play voice"));
+        audio.play().catch(() => setChatState("无法播放语音"));
       } else {
         audio.pause();
       }
@@ -433,7 +435,7 @@ export function initChat({ show, back, openCall, openClass }) {
   function updateHeader(data) {
     statusMap.set(data.unit, data.status);
     if (recActive || recHeld) return;
-    if (data.typing) { showTyping(); setChatState("typing…"); }
+    if (data.typing) { showTyping(); setChatState("正在输入…"); }
     else { hideTyping(); setChatState(STATUS_LABEL[data.status] || ""); }
   }
 
@@ -585,7 +587,7 @@ export function initChat({ show, back, openCall, openClass }) {
       window.dispatchEvent(new CustomEvent("fc:sent"));
     } catch (e) {
       node.classList.add("msg--fail");
-      setChatState(e.message || "Send failed");
+      setChatState(e.message || "发送失败");
     }
   }
 
@@ -606,7 +608,7 @@ export function initChat({ show, back, openCall, openClass }) {
       settle(clientId, data.id);
       drawnIds.add(data.id);
     }
-    if (data.status === "offline") setChatState("Offline");
+    if (data.status === "offline") setChatState("离线");
     poll();
     refresh();
   }
@@ -618,7 +620,7 @@ export function initChat({ show, back, openCall, openClass }) {
     node.classList.remove("msg--fail");
     pendingNodes.set(clientId, node);
     try { await postMessage(unit, node.textContent, clientId, node); }
-    catch (e) { node.classList.add("msg--fail"); setChatState(e.message || "Send failed"); }
+    catch (e) { node.classList.add("msg--fail"); setChatState(e.message || "发送失败"); }
   }
 
   // ── AudioContext ─────────────────────────────────────────────────────
@@ -640,7 +642,7 @@ export function initChat({ show, back, openCall, openClass }) {
   function playAudioBase64(b64) {
     if (!b64) return;
     stopRingback();
-    if (mode === "call") setCallState("On call");
+    if (mode === "call") setCallState("通话中");
     try {
       const ctx = ensureAudio();
       const bin = atob(b64);
@@ -661,7 +663,7 @@ export function initChat({ show, back, openCall, openClass }) {
       liveSources.push(src);
       src.onended = () => { liveSources = liveSources.filter((s) => s !== src); };
     } catch (e) {
-      noteError(`Playback failed: ${e.message}`);
+      noteError(`播放失败：${e.message}`);
     }
   }
 
@@ -729,7 +731,7 @@ export function initChat({ show, back, openCall, openClass }) {
       micReady = true;
     } catch (err) {
       console.warn("麦克风无法打开:", err);
-      callSaid.textContent = `Mic unavailable: ${err.message}`;
+      callSaid.textContent = `麦克风不可用：${err.message}`;
     }
   }
 
@@ -800,7 +802,7 @@ export function initChat({ show, back, openCall, openClass }) {
     callAv.style.removeProperty("--av");
     callName.textContent = classUnit ? `${who.name} · Class` : who.name;
     callSaid.textContent = "";
-    setCallState("Connecting…");
+    setCallState("连接中…");
     enableMic();
     connect();
   }
@@ -881,7 +883,7 @@ export function initChat({ show, back, openCall, openClass }) {
     finalizeCall();
     if (practice && !connected) {
       callBox.hidden = false;
-      setCallState("Call failed");
+      setCallState("通话失败");
       callSaid.textContent = msg;
     } else {
       callBox.hidden = true;
@@ -899,7 +901,7 @@ export function initChat({ show, back, openCall, openClass }) {
     const seq = ++connectSeq;
     const practice = callRec.practice;
     const target = callRec.unit;
-    setChatState("Connecting…");
+    setChatState("连接中…");
     let token;
     const grabToken = () => fetch("/token", {
       method: "POST",
@@ -907,14 +909,19 @@ export function initChat({ show, back, openCall, openClass }) {
       body: JSON.stringify({ unit: target, tz: new Date().getTimezoneOffset(), practice }),
     }).then(async (res) => {
       const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.token) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!res.ok || !data.token) {
+        const err = new Error(data.error || `HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
       return data.token;
     });
     try {
       try {
         token = await grabToken();
       } catch (e) {
-        setChatState("Connecting… (retrying)");
+        if (e.status === 403) throw e; // 额度撞墙是终态，不白重试
+        setChatState("连接中…（重试）");
         await new Promise((r) => setTimeout(r, 500));
         if (seq !== connectSeq || callRec?.chatUnit !== u || mode !== "call") return;
         token = await grabToken();
@@ -923,7 +930,15 @@ export function initChat({ show, back, openCall, openClass }) {
       if (seq !== connectSeq || callRec?.chatUnit !== u) return;
       const why = [e.message, e.name && e.name !== "Error" ? `(${e.name})` : "",
         e.cause ? `[${e.cause}]` : ""].filter(Boolean).join(" ");
-      abortCall(u, `Can't start a call: ${why}`);
+      abortCall(u, why);
+      if (e.status === 403 && target.startsWith("persona-") && !body.querySelector(".msg--quota")) {
+        const note = document.createElement("button");
+        note.className = "msg msg--quota";
+        note.textContent = "本月的通话额度已用完，点这里开通 Plus";
+        note.addEventListener("click", () => window.dispatchEvent(new CustomEvent("fc:go-me")));
+        body.append(note);
+        scrollDown(true);
+      }
       return;
     }
     if (seq !== connectSeq || callRec?.chatUnit !== u || mode !== "call") return;
@@ -933,7 +948,7 @@ export function initChat({ show, back, openCall, openClass }) {
     ws = sock;
     sock.onopen = () => sock.send(JSON.stringify({ setup: { model: "models/gemini-3.8-live" } }));
     sock.onmessage = (e) => { if (ws === sock) onMessage(e); };
-    sock.onerror = () => { if (ws === sock && callRec?.chatUnit === u) abortCall(u, "Connection error"); };
+    sock.onerror = () => { if (ws === sock && callRec?.chatUnit === u) abortCall(u, "连接错误"); };
     sock.onclose = () => { if (ws === sock) onClose(u); };
   }
 
@@ -952,11 +967,11 @@ export function initChat({ show, back, openCall, openClass }) {
     callSaid.textContent = "";
     if (active && wasCall) finalizeCall();
     showStatus();
-    if (active && wasCall) setChatState("Call dropped");
+    if (active && wasCall) setChatState("通话中断");
     if (practice && wasCall && !connected) {
       callBox.hidden = false;
-      setCallState("Call dropped");
-      callSaid.textContent = "Voice connection closed before it started.";
+      setCallState("通话中断");
+      callSaid.textContent = "语音连接在接通前断开了。";
     }
     if (!practice) poll();
   }
@@ -995,7 +1010,7 @@ export function initChat({ show, back, openCall, openClass }) {
       setReady(true);
       if (callRec) callRec.connected = true;
       if (mode === "call") {
-        setCallState("Connected — waiting…");
+        setCallState("已接通，等对方开口…");
         send({ realtimeInput: { text: "Hello?" } });
         send({ realtimeInput: { activityEnd: {} } });
       }
@@ -1058,14 +1073,14 @@ export function initChat({ show, back, openCall, openClass }) {
 
   async function startVoice() {
     if (recActive || mode !== "text" || !unit) return;
-    if (!navigator.mediaDevices) { hideRec(); setChatState("Mic unavailable"); return; }
+    if (!navigator.mediaDevices) { hideRec(); setChatState("麦克风不可用"); return; }
     showRec();
     try {
       recStream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
     } catch {
-      hideRec(); setChatState("Mic unavailable"); return;
+      hideRec(); setChatState("麦克风不可用"); return;
     }
     micGranted = true;
     refreshMicNudge();
@@ -1112,14 +1127,14 @@ export function initChat({ show, back, openCall, openClass }) {
     const realDur = Math.round((samples / REC_RATE) * 1000);
     if (recCancel) { recCancel = false; showStatus(); return; }
     const blob = pcmToWav(chunks, REC_RATE);
-    if (!blob.size || realDur < 400) { setChatState("Too short"); return; }
+    if (!blob.size || realDur < 400) { setChatState("太短了"); return; }
     await sendVoice(blob, realDur);
   }
 
   async function sendVoice(blob, dur) {
     const u = unit;
     if (!u) return;
-    setChatState("Sending voice…");
+    setChatState("发送语音中…");
     try {
       const data = await blobToDataURL(blob);
       const res = await fetch("/voice", {
@@ -1130,11 +1145,11 @@ export function initChat({ show, back, openCall, openClass }) {
       });
       const out = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
-      if (out.status === "offline") setChatState("Offline");
+      if (out.status === "offline") setChatState("离线");
       poll(); refresh();
       window.dispatchEvent(new CustomEvent("fc:sent"));
     } catch (e) {
-      setChatState(e.message || "Voice send failed");
+      setChatState(e.message || "语音发送失败");
     }
   }
 

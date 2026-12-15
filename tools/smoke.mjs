@@ -294,7 +294,7 @@ leoStatus = "offline";
 els.get("chat-back").fire("click");
 chatList.children[0].children[0].fire("click");
 await tick(30);
-if (els.get("chat-state").textContent !== "Offline") throw new Error(`offline header: ${els.get("chat-state").textContent}`);
+if (els.get("chat-state").textContent !== "离线") throw new Error(`offline header: ${els.get("chat-state").textContent}`);
 if (body.querySelectorAll(".msg--typing").length) throw new Error("offline shows typing");
 console.log("✓ offline 不 typing，顶栏 Offline");
 
@@ -368,8 +368,8 @@ const pending = els.get("call-detail-body").children[0];
 if (!pending || !String(pending.className).includes("review--pending")) {
   throw new Error("pending review is not the first block");
 }
-if (pending.children[0]?.textContent !== "Review in progress"
-  || pending.children[1]?.textContent !== "Fiona is writing your review…") {
+if (pending.children[0]?.textContent !== "点评生成中"
+  || pending.children[1]?.textContent !== "Fiona 正在写你的点评…") {
   throw new Error("pending review copy missing");
 }
 console.log("✓ 课堂通话结束落在 Calls 点评页，点评加载卡在最上方");
