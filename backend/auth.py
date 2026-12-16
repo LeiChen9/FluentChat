@@ -132,7 +132,9 @@ async def recover(body: dict) -> Response:
         rec = {"hash": _code_hash(name, code),
                "exp": int(time.time() * 1000) + CODE_TTL_MS, "tries": 0}
         await _env.DATA.put(f"codes/{name}.json", json.dumps(rec))
-        await mail.send_code(_env, name, code)
+        sent = await mail.send_code(_env, name, code)
+        if not sent:
+            return Response.json({"ok": False, "error": "验证码发送失败，请稍后重试"}, status=502)
     return Response.json({"ok": True})
 
 
