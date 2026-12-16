@@ -23,7 +23,7 @@ export function fmtRowTime(ts) {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
-const STATUS_LABEL = { active: "Active", away: "Away", busy: "Busy", offline: "Offline" };
+const STATUS_LABEL = { active: "在线", away: "离开", busy: "忙碌", offline: "离线" };
 const callName = (t) => String(t || "")
   .replace(/^Class call/, "课堂通话").replace(/^Voice call/, "语音通话");
 
@@ -51,7 +51,7 @@ export function initChat({ show, back, openCall, openClass }) {
   const callBox = document.getElementById("call");
   const callAv = document.getElementById("call-av");
   const callAvImg = callAv.querySelector("img");
-  const callName = document.getElementById("call-name");
+  const callNameEl = document.getElementById("call-name");
   const callState = document.getElementById("call-state");
   const callSaid = document.getElementById("call-said");
   const callEnd = document.getElementById("call-end");
@@ -94,8 +94,8 @@ export function initChat({ show, back, openCall, openClass }) {
   // 语音条录制：WebAudio 抓 PCM16@16k，前端拼 WAV 上传（避开 MediaRecorder 的
   // Safari/编码差异，Groq Whisper 对 WAV 最稳）。
   const REC_RATE = 16000;
-  const REC_HINT = "Release to send · slide up to cancel";
-  const REC_HINT_CANCEL = "Release to cancel";
+  const REC_HINT = "松开发送 · 上滑取消";
+  const REC_HINT_CANCEL = "松开取消";
   let recActive = false;
   let recStream = null;
   let recPcm = [];
@@ -844,7 +844,7 @@ export function initChat({ show, back, openCall, openClass }) {
     callAvImg.src = who.avatar;
     callAvImg.style.removeProperty("--fx");
     callAv.style.removeProperty("--av");
-    callName.textContent = classUnit ? `${who.name} · Class` : who.name;
+    callNameEl.textContent = classUnit ? `${who.name} · Class` : who.name;
     callSaid.textContent = "";
     setCallState("连接中…");
     enableMic();
@@ -1074,10 +1074,7 @@ export function initChat({ show, back, openCall, openClass }) {
     const mine = sc.inputTranscription?.text;
     if (mine) pendingMe = mergeChunk(pendingMe, mine);
     const line = sc.outputTranscription?.text;
-    if (line) {
-      pendingAi = mergeChunk(pendingAi, line);
-      if (mode === "call") callSaid.textContent = pendingAi;
-    }
+    if (line) pendingAi = mergeChunk(pendingAi, line);
 
     if (mode === "call") {
       const turnParts = sc.modelTurn?.parts;

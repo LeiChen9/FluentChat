@@ -200,6 +200,13 @@ button {
   color: var(--ink-2);
 }
 
+.auth__link {
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
 /* ── Shell ── */
 .app {
   height: 100vh;

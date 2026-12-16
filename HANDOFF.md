@@ -31,6 +31,7 @@ Me 页从骨架做到真数据：
 3. **Class call 影响 moments engagement**：backend/moments.py:232 的 calls 计数现在包含课堂通话，回声频率略升；若不想算，需要按 unit/practice 区分。可选。
 4. **真支付未做**（既定）：Plus 是本地状态，¥29.9 不扣费。
 5. **额度拦截未端到端验证**：30 分钟不好实测；可临时把 `CAP_MIN["free"]` 调成 0 验证 403 后恢复，或 D1 插一条 `dur` 大头。需在手机确认。
+6. **邮件找回配置（部署）**：`backend/mail.py` 已支持 Cloudflare `send_email` 绑定或 Resend（`RESEND_KEY`）。需在 Resend 建号、验证域名并加 SPF/DKIM，再 `wrangler secret put RESEND_KEY`，并设 `MAIL_FROM`。未配置前验证码只进日志（`MAIL_DEBUG=1` 可见）。
 
 ## 常用命令（本机）
 

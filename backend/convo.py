@@ -618,7 +618,7 @@ async def proactive_tick(env, user: str, unit: str, contact: dict,
         "AND state='done' AND updated_at>?", user, unit, user_t))["n"])
     last_ai = await last_ai_t(env, user, unit)
     seed = int(conv["proactive_last_at"] or 0) or 1
-    if last_ai and now - last_ai < cloud_npc.proactive_gap_ms(unans, seed):
+    if last_ai and now - last_ai < cloud_npc.proactive_gap_ms(unans, seed, fresh=user_t == 0):
         return now + TICK_MS
     busy = await _first(env,
         "SELECT 1 AS x FROM jobs WHERE user=? AND unit=? AND kind IN ('reply','burst') "
@@ -630,7 +630,7 @@ async def proactive_tick(env, user: str, unit: str, contact: dict,
         "SELECT COUNT(*) AS n FROM jobs WHERE user=? AND unit=? AND kind='proactive' "
         "AND state IN ('pending','leased')", user, unit))["n"])
     if cloud_npc.pick_proactive(contact, {"date": date, "sent": sent + inflight},
-                                engine, now / 1000, slot_minutes=5):
+                                engine, now / 1000, slot_minutes=5, force=user_t == 0):
         seq = sent + inflight + 1
         await enqueue(env, user, unit, "proactive", now,
                       f"proactive:{user}:{unit}:{date}:{seq}",

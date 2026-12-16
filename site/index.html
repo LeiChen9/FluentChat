@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261210-05">
+<link rel="stylesheet" href="css/app.css?v=20261216-01">
 </head>
 <body>
 <div class="app">
@@ -187,7 +187,7 @@
             </svg>
           </span>
           <b class="rec__time" id="rec-time">0:00</b>
-          <i class="rec__hint" id="rec-hint">Release to send · slide up to cancel</i>
+          <i class="rec__hint" id="rec-hint">松开发送 · 上滑取消</i>
         </div>
       </div>
     </section>
@@ -231,9 +231,9 @@
         <input type="file" id="avatar-file" accept="image/*" hidden>
       </div>
 
-      <!-- 主角：你现在能做什么（真实能力 = 成就感） -->
+      <!-- 主角：你已经学过什么（陈述进度，不宣称能力） -->
       <div class="me-hero" id="me-hero">
-        <p class="me-hero__label">你现在能</p>
+        <p class="me-hero__label">你已经学过</p>
         <ul class="me-hero__list" id="me-abilities">
           <li>第一段对话只差 5 分钟。</li>
         </ul>
@@ -323,15 +323,18 @@
   <div class="auth" id="auth" hidden>
     <form class="auth__card" id="auth-form">
       <b class="auth__title">FluentChat</b>
-      <input class="auth__input" id="auth-user" maxlength="24" placeholder="用户名"
+      <input class="auth__input" id="auth-user" maxlength="64" placeholder="邮箱或用户名"
              autocomplete="username" autocapitalize="none" required>
       <input class="auth__input" id="auth-pass" type="password" placeholder="密码"
              autocomplete="current-password" required>
+      <input class="auth__input" id="auth-code" inputmode="numeric" placeholder="邮箱验证码"
+             autocomplete="one-time-code" hidden>
       <i class="auth__err" id="auth-err"></i>
       <div class="auth__row">
-        <button class="auth__primary" type="submit">登录</button>
+        <button class="auth__primary" id="auth-primary" type="submit">登录</button>
         <button class="auth__ghost" type="button" id="auth-reg">注册</button>
       </div>
+      <button class="auth__link" id="auth-forgot" type="button">忘记密码</button>
     </form>
   </div>
 
@@ -370,6 +373,6 @@
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261210-18"></script>
+<script type="module" src="js/app.js?v=20261216-02"></script>
 </body>
 </html>

@@ -14,7 +14,7 @@ from urllib.parse import unquote, urlsplit
 from workers import Response, WorkerEntrypoint, fetch as js_fetch
 from workers import wait_until
 from workers.asgi import run_in_background
-from backend import auth, classwork, cloud_npc, convo, learner, life, moments
+from backend import auth, classwork, cloud_npc, convo, learner, life, moments, relationship
 from backend.common import (ENDPOINTS, _load_subs, _save_subs, ai_transcribe,
                             bind_worker_env, env_key,
                             groq_transcribe, run_chain, vapid_pubkey)
@@ -29,11 +29,12 @@ from backend.config import (AUTH_TOKENS_URL, HEAVY_USERS_PER_TICK,
 def to_messages(unit: str, history: list[dict], tz_offset: int = DEFAULT_TZ_OFFSET,
                 life_state: dict | None = None,
                 contact: dict | None = None, canon: str = "",
-                learner_state: dict | None = None) -> list[dict]:
+                learner_state: dict | None = None,
+                rel_stage: str = "") -> list[dict]:
     """NPC only: persona prompt + life + time sense; history as user/assistant."""
     ctx = build_time_context(history, tz_offset)
     sys_text = (_persona_system(unit, tz_offset, ctx['header'], life_state, contact,
-                               canon, learner_state)
+                               canon, learner_state, rel_stage)
                 + "\n\n" + read_prompt('chat_json'))
     msgs = [{"role": "system", "content": sys_text}]
     if not history:
@@ -50,9 +51,17 @@ def read_prompt(name: str) -> str:
     return PROMPTS[name.removesuffix(".md")]
 
 
+REL_LINES = {
+    "familiar": "You two have talked a few times now. You can be a little more relaxed and pick up something from before when it fits.",
+    "close": "You two are close now. Joke, tease gently, and bring up shared history naturally.",
+    "old_friend": "You two are old friends. Keep it easy and casual, with inside references when they land.",
+}
+
+
 def _persona_system(unit: str, tz_offset: int, header: str,
                     life_state: dict | None, contact: dict | None,
-                    canon: str = "", learner_state: dict | None = None) -> str:
+                    canon: str = "", learner_state: dict | None = None,
+                    rel_stage: str = "") -> str:
     blocks = [read_prompt('text_style'), read_prompt(unit)]
     if life_state is not None:
         blocks.append(life.render(life_state, contact or {},
@@ -61,8 +70,23 @@ def _persona_system(unit: str, tz_offset: int, header: str,
         blocks.append(canon)
     if learner_state is not None:
         blocks.append(learner.render(learner_state))
+    if REL_LINES.get(rel_stage):
+        blocks.append(REL_LINES[rel_stage])
     blocks.append(header)
     return "\n\n".join(blocks)
+
+
+async def _relation(env, user: str, unit: str, tz: int) -> str:
+    row = await env.DB.prepare(
+        "SELECT SUM(CASE WHEN kind='text' THEN 1 ELSE 0 END) AS texts, "
+        "SUM(CASE WHEN kind='call' THEN 1 ELSE 0 END) AS calls, "
+        "COUNT(DISTINCT date(t / 1000 - ?, 'unixepoch')) AS days "
+        "FROM messages WHERE user=? AND unit=?").bind(tz * 60, user, unit).first()
+    texts = int(row["texts"] or 0) if row else 0
+    calls = int(row["calls"] or 0) if row else 0
+    days = int(row["days"] or 0) if row else 0
+    return relationship.derive(texts=texts, calls=calls, days=days,
+                               events=("call",) if calls else ())["stage"]
 
 
 SENT_RE = re.compile(r"(?<=[.!?…])\s+")
@@ -147,13 +171,21 @@ BURST_REQ = (
 )
 WELCOME_REQ = (
     "(First message ever: this person just joined and hasn't said anything yet. "
-    "You text first, like a friend who just added them. Greet them in one short "
-    "line, let a little of your own day show, and leave one easy thing to answer. "
-    "Do not mention the app, learning English, or that you were told to say hi.)"
+    "It's {part} for them right now. You text first, like a friend who just added "
+    "them: one or two very short, simple sentences (A1, common words, lowercase, "
+    "casual), a little of your own day that fits the time, and at most one easy "
+    "thing to answer. Don't ask their name or where they live, and don't mention "
+    "the app, learning English, or being told to say hi.)"
 )
-WELCOME_FALLBACK = (
-    "hey — you just joined? i'm Leo. what do you do when you're not working?"
-)
+WELCOME_FALLBACK = "hey, i'm Leo. what are you doing right now?"
+
+
+def _part_of_day(ms: int, tz_offset: int) -> str:
+    h = ((ms // 60000 - tz_offset) // 60) % 24
+    if h < 5 or h >= 23:
+        return "late night"
+    return ("morning" if h < 11 else "midday" if h < 14
+            else "afternoon" if h < 18 else "evening")
 
 
 async def _auth_route(fn, request) -> Response:
@@ -270,13 +302,14 @@ def build_system_instruction(
     practice: bool = False, canon: str = "",
     learner_state: dict | None = None,
     class_note: str = "",
+    rel_stage: str = "",
 ) -> str:
     history = history or []
     base_name = "base-ch2.md" if unit in ("unit-07", "unit-08", "unit-09", "unit-10", "unit-11", "unit-12") else "base.md"
     if unit in PERSONAS:
         ctx = build_time_context(history, tz_offset)
         text = _persona_system(unit, tz_offset, ctx['header'], life_state, contact,
-                               canon, learner_state)
+                               canon, learner_state, rel_stage)
         dated = ctx["history"]
     else:
         parts = [read_prompt(base_name)]
@@ -321,6 +354,7 @@ def build_token_payload(
     practice: bool = False, voice: str | None = None, canon: str = "",
     learner_state: dict | None = None,
     class_note: str = "",
+    rel_stage: str = "",
 ) -> dict:
     return {
         "uses": 1,
@@ -331,7 +365,7 @@ def build_token_payload(
                     {"text": build_system_instruction(unit, history, tz_offset,
                                                       life_state, contact, practice,
                                                       canon, learner_state,
-                                                      class_note)}
+                                                      class_note, rel_stage)}
                 ]
             },
             "generationConfig": {
@@ -508,6 +542,10 @@ class Default(WorkerEntrypoint):
             return await _auth_route(auth.register, request)
         if request.method == "POST" and path.endswith("/login"):
             return await _auth_route(auth.login, request)
+        if request.method == "POST" and path.endswith("/recover"):
+            return await _auth_route(auth.recover, request)
+        if request.method == "POST" and path.endswith("/reset"):
+            return await _auth_route(auth.reset, request)
         if request.method == "POST" and path.endswith("/logout"):
             return await _auth_route(lambda body: auth.logout(), request)
         if request.method == "GET" and path.endswith("/me"):
@@ -919,12 +957,13 @@ class Default(WorkerEntrypoint):
                 history = _rows_to_hist(await convo.recent(self.env, user, unit, 30))
             else:
                 history = [] if practice else sanitize_history(body.get("history"))
-            life_state, contact, learned = None, None, None
+            life_state, contact, learned, rel = None, None, None, ""
             if unit in PERSONAS:
                 contact = await _contact(self.env, unit) or {}
                 life_state = life.settle(await life.load(self.env, user, unit),
                                          contact, cloud_npc.now_ms(), tz_offset)
                 learned = await learner.load(self.env, user) if user else None
+                rel = await _relation(self.env, user, unit, tz_offset) if user else ""
             class_note = ""
             if practice and user:
                 data = await classwork.load(self.env, user) or {}
@@ -952,7 +991,7 @@ class Default(WorkerEntrypoint):
                         canon=(await moments.canon_context(self.env, unit)
                                if unit in PERSONAS else ""),
                         learner_state=learned,
-                        class_note=class_note)),
+                        class_note=class_note, rel_stage=rel)),
                 )
                 if resp.status != 200:
                     detail = await resp.text()
@@ -1012,7 +1051,7 @@ class Default(WorkerEntrypoint):
             stats = await convo.stats(self.env, user)
             cls = await classwork.load(self.env, user) or {}
             done = [u for u in UNIT_LESSONS if u in cls]
-            stats["abilities"] = [UNIT_LESSONS[u]["can_do"] for u in done][:3]
+            stats["abilities"] = [UNIT_LESSONS[u]["title"] for u in done][:3]
             stats["stage"] = ("For work" if any(
                 UNIT_LESSONS[u]["chapter"] == "expression" for u in done)
                 else "Start here" if done else "")
@@ -1326,7 +1365,8 @@ class Default(WorkerEntrypoint):
             lif = life.settle(await life.load(env, user, unit), contact, now, tz)
             canon = await moments.canon_context(env, unit)
             learned = await learner.load(env, user)
-            msgs = to_messages(unit, hist, tz, lif, contact, canon, learned)
+            msgs = to_messages(unit, hist, tz, lif, contact, canon, learned,
+                               rel_stage=await _relation(env, user, unit, tz))
             if kind == "proactive":
                 try:
                     unans = int(json.loads(job.get("payload") or "{}").get("unans") or 0)
@@ -1339,7 +1379,8 @@ class Default(WorkerEntrypoint):
             elif kind == "welcome":
                 if msgs and msgs[-1].get("content") == "(Wait for the user to start.)":
                     msgs.pop()
-                msgs.append({"role": "user", "content": WELCOME_REQ})
+                msgs.append({"role": "user", "content": WELCOME_REQ.format(
+                    part=_part_of_day(now, tz))})
             out = await run_chain(msgs)
             parsed = parse_chat(out.get("content") or "")
             allow = learner.allow_for(learned["band"])

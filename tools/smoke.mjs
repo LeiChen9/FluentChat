@@ -294,9 +294,9 @@ leoStatus = "offline";
 els.get("chat-back").fire("click");
 chatList.children[0].children[0].fire("click");
 await tick(30);
-if (els.get("chat-state").textContent !== "Offline") throw new Error(`offline header: ${els.get("chat-state").textContent}`);
+if (els.get("chat-state").textContent !== "离线") throw new Error(`offline header: ${els.get("chat-state").textContent}`);
 if (body.querySelectorAll(".msg--typing").length) throw new Error("offline shows typing");
-console.log("✓ offline 不 typing，顶栏 Offline");
+console.log("✓ offline 不 typing，顶栏 离线");
 
 classRow.children[0].fire("click");
 await tick(20);

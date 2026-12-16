@@ -1,9 +1,10 @@
-import { initChat } from "./live.js?v=20261210-15";
+import { initChat } from "./live.js?v=20261216-03";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls, setCallsUser } from "./calls.js?v=20261210-07";
 import { initClass } from "./class.js?v=20261210-01";
 import { initMoments } from "./moments.js?v=20261210-05";
-import { maybeShowIntro } from "./intro.js?v=11";
+import { maybeShowIntro } from "./intro.js?v=12";
+import { isIOSTab } from "./platform.js?v=1";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
 // 子页 push 进去后底部仍然亮着所属的 tab。
@@ -83,36 +84,76 @@ function showAuth() {
   return new Promise((done) => { // 登录/注册成功才 resolve，boot 才往下走
     const box = document.getElementById("auth");
     const err = document.getElementById("auth-err");
-    const loginBtn = box.querySelector(".auth__primary");
-    const busy = (on) => { loginBtn.disabled = document.getElementById("auth-reg").disabled = on; };
+    const userEl = document.getElementById("auth-user");
+    const passEl = document.getElementById("auth-pass");
+    const codeEl = document.getElementById("auth-code");
+    const primary = document.getElementById("auth-primary");
+    const ghost = document.getElementById("auth-reg");
+    const forgot = document.getElementById("auth-forgot");
+    let mode = "login"; // login | register | recover | reset
 
-    const go = async (kind) => {
+    const call = async (path, body) => {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    };
+
+    const render = () => {
+      err.textContent = "";
+      userEl.readOnly = mode === "reset";
+      passEl.hidden = mode === "recover";
+      passEl.required = mode !== "recover";
+      codeEl.hidden = mode !== "reset";
+      codeEl.required = mode === "reset";
+      forgot.hidden = mode !== "login";
+      ghost.textContent = mode === "register" ? "登录" : mode === "login" ? "注册" : "返回登录";
+      primary.textContent = { login: "登录", register: "注册", recover: "发送验证码", reset: "设置新密码" }[mode];
+      passEl.placeholder = mode === "reset" ? "新密码" : "密码";
+      passEl.autocomplete = mode === "reset" ? "new-password" : "current-password";
+    };
+
+    const submit = async () => {
       err.textContent = "……"; // 请求在途先给个动静：R2 读写要 1-2 秒，别让人以为死了
-      busy(true);
+      primary.disabled = ghost.disabled = true;
+      const username = userEl.value.trim();
       try {
-        const res = await fetch(`/${kind}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            username: document.getElementById("auth-user").value.trim(),
-            password: document.getElementById("auth-pass").value,
-          }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { err.textContent = data.error || `HTTP ${res.status}`; return; }
-        box.hidden = true; // 成功：覆盖层撤走
-        done(data.user || document.getElementById("auth-user").value.trim());
-      } catch {
-        err.textContent = "网络异常 — 请重试";
+        if (mode === "login" || mode === "register") {
+          const data = await call(`/${mode}`, { username, password: passEl.value });
+          box.hidden = true; // 成功：覆盖层撤走
+          done({ user: data.user || username, fresh: mode === "register" });
+        } else if (mode === "recover") {
+          await call("/recover", { username });
+          mode = "reset";
+          render();
+          err.textContent = "如果这个邮箱可用，验证码已发出";
+        } else {
+          await call("/reset", { username, code: codeEl.value.trim(), password: passEl.value });
+          mode = "login";
+          passEl.value = codeEl.value = "";
+          render();
+          err.textContent = "密码已更新，请登录";
+        }
+      } catch (e) {
+        err.textContent = e.message;
       } finally {
-        busy(false);
+        primary.disabled = ghost.disabled = false;
       }
     };
-    document.getElementById("auth-form").addEventListener("submit", (e) => { e.preventDefault(); go("login"); });
-    document.getElementById("auth-reg").addEventListener("click", () => go("register"));
+
+    document.getElementById("auth-form").addEventListener("submit", (e) => { e.preventDefault(); submit(); });
+    ghost.addEventListener("click", () => {
+      mode = mode === "register" ? "login" : mode === "login" ? "register" : "login";
+      render();
+    });
+    forgot.addEventListener("click", () => { mode = "recover"; render(); });
 
     box.hidden = false;
-    go("login"); // 自动登录已有会话的人：成了覆盖层自己退场
+    render();
   });
 }
 
@@ -123,13 +164,20 @@ async function boot() {
   const statusP = me();
   const refreshP = chat.refresh().catch(() => {}); // 与登录检查并行：已登录时省一个冷启动往返
   const status = await statusP;
-  const user = status.user || await showAuth();
+  let user = status.user, fresh = false;
+  if (!user) {
+    await maybeShowIntro(); // 先认识产品，再登录
+    const auth = await showAuth();
+    user = auth.user;
+    fresh = auth.fresh;
+  }
   chat.setUser(user);
   setCallsUser(user);
   paintProfile(status.user);
   paintStats();
   startHeartbeat();
   if (!status.user) { await refreshP; chat.refresh(); }
+  if (fresh && "Notification" in window) notifSheet.hidden = false;
 }
 
 // ── 在场：可见页每 60s /ping；退后台/关页立刻 /away。服务端据此决定
@@ -361,7 +409,7 @@ initPullRefresh(document.getElementById("view-chats"), async () => {
   await chat.refresh();
   fetch("/ping", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ d: DEV_ID }) }).catch(() => {});
 });
-boot().then(maybeShowIntro).then(openFromPush);
+boot().then(openFromPush);
 setupProfileUI();
 
 document.getElementById("sub-cta")?.addEventListener("click", async (e) => {
@@ -427,9 +475,7 @@ const setErr = (t) => {
 
 function initPushUI() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) { setNote("此浏览器不支持推送"); pushBtn.disabled = true; return; }
-  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-  if (isIOS && !standalone) { setNote("先添加到主屏幕，再回来打开"); pushBtn.disabled = true; return; }
+  if (isIOSTab()) { setNote("先添加到主屏幕，再回来打开"); pushBtn.disabled = true; return; }
   navigator.serviceWorker.register("sw.js").then((reg) => reg.pushManager.getSubscription()).then((sub) => {
     if (sub) setNote("之前已订阅 — 点一下与服务器重新同步");
     // 无订阅时默认文案保留，由用户按下按钮来真开
@@ -506,9 +552,10 @@ notifSheet.addEventListener("click", async (e) => {
       try { detail = (await res.json()).error; } catch { detail = `prefs ${res.status}`; }
       throw new Error(detail);
     }
-    setNote(notif === "off" ? "Off"
-      : notif === "ticker" ? "On — banners without message preview"
-      : "On — banners include the message");
+    setNote(notif === "off" ? "关闭"
+      : notif === "ticker" ? "已开启 — 只提示来人"
+      : "已开启 — 显示消息内容");
+    try { localStorage.setItem("fluentchat:keep:v1", "1"); } catch {}
     notifSheet.hidden = true;
     if (notif === "off") hideNudge();
     refreshNudge();
@@ -575,9 +622,7 @@ if (keepSheet && keepNote && keepClose && keepNotif) {
     try { n = Number(localStorage.getItem("fluentchat:keep:n") || 0); } catch {}
     if (n >= 2) return;
     try { localStorage.setItem("fluentchat:keep:n", String(n + 1)); } catch {}
-    const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-    keepNote.textContent = iOS && !standalone
+    keepNote.textContent = isIOSTab()
       ? "在 Safari 的分享菜单里「添加到主屏幕」，再从图标打开。"
       : "从浏览器菜单「添加到主屏幕」，Leo 才能找到你。";
     keepSheet.hidden = false;

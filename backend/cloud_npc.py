@@ -37,13 +37,18 @@ def minutes_left_cst(windows, now: float) -> int:
     return total
 
 
-def proactive_gap_ms(unanswered: int, seed: int) -> int:
+def proactive_gap_ms(unanswered: int, seed: int, fresh: bool = False) -> int:
     """Min gap before the next proactive send, jittered once per interval.
 
-    Tiers: 0 -> 2-4h, 1 -> 4-7d, 2+ -> 5-9d. Seeding by the previous send
-    time keeps repeated ticks from drifting toward the tier's low end."""
+    Tiers: 0 -> 2-4h, 1 -> 4-7d, 2+ -> 5-9d. A brand-new user who has never
+    spoken (fresh) gets a short 15-30m first follow-up so day one can reach the
+    first proactive exchange. Seeding by the previous send time keeps repeated
+    ticks from drifting toward the tier's low end."""
     tiers = ((2, 4), (96, 168), (120, 216))
-    lo, hi = tiers[0] if unanswered <= 0 else tiers[1] if unanswered == 1 else tiers[2]
+    if fresh and unanswered <= 0:
+        lo, hi = 0.25, 0.5
+    else:
+        lo, hi = tiers[0] if unanswered <= 0 else tiers[1] if unanswered == 1 else tiers[2]
     r = ((seed * 2654435761) & 0xFFFFFFFF) / 4294967296
     return int((lo + (hi - lo) * r) * 3600_000)
 
@@ -57,7 +62,7 @@ def pick_proactive(contact: dict, led: dict, eng: float, now: float,
     5 分钟一格，把剩余分钟折成 5 分钟格再抽，撞中率才与撒匀语义对得上。
 
     force=True 跳过随机格抽（要求仍在窗内、仍有名额才 True），给自检
-    路由用；定时调度永远 False。"""
+    路由与首次主动消息用；定时调度其余情况永远 False。"""
     s = contact.get("proactive")
     if not isinstance(s, dict) or not isinstance(led, dict):
         return False
