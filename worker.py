@@ -475,60 +475,6 @@ async def _simplify_reply(reply: str, allow) -> str:
         return ""
 
 
-async def _migrate(env, user: str) -> None:
-    """One-time R2 hist -> D1 import. Runs only while the user has no rows."""
-    pref = await convo.prefs(env, user)
-    if pref["migrated"]:
-        return
-    if await convo.has_messages(env, user):
-        await convo.set_migrated(env, user)
-        return
-    try:
-        obj = await env.DATA.get(f"{user}/state.json")
-        state = json.loads(await obj.text()) if obj is not None else {}
-    except Exception:
-        state = {}
-    notified = state.get("notified") or {}
-    if state.get("notif") in ("off", "ticker", "preview"):
-        await convo.set_notif(env, user, state["notif"])
-    ledger = state.get("ledger") if isinstance(state.get("ledger"), dict) else {}
-    eng = state.get("eng") if isinstance(state.get("eng"), dict) else {}
-    for unit in PERSONAS:
-        try:
-            obj = await env.DATA.get(f"{user}/hist/{unit}.json")
-            hist = json.loads(await obj.text()) if obj is not None else []
-        except Exception:
-            continue
-        rows = []
-        for i, item in enumerate(hist if isinstance(hist, list) else []):
-            if not isinstance(item, dict):
-                continue
-            who, t = item.get("who"), int(item.get("t") or 0)
-            kind = item.get("kind") or ("transcript" if item.get("hidden") else "text")
-            if kind == "call":
-                dur = int(item.get("dur") or 0)
-                text = f"{'Class call' if item.get('practice') else 'Voice call'} · {dur // 60000}:{dur % 60000 // 1000:02d}"
-                who = "me"
-            else:
-                text = str(item.get("text") or "")
-            if who not in ("me", "ai") or not text:
-                continue
-            rows.append({
-                "role": who,
-                "kind": kind if kind in ("text", "call", "review", "transcript") else "text",
-                "text": text[:2000],
-                "t": t or convo.now_ms(),
-                "hidden": 1 if item.get("hidden") else 0,
-                "client_id": str(item.get("id") or f"mig:{i}:{t}"),
-            })
-        cut = notified.get(unit)
-        await convo.import_messages(
-            env, user, unit, rows,
-            int(cut) if cut is not None else max((r["t"] for r in rows), default=0),
-            convo.now_ms())
-        await convo.seed_proactive(env, user, unit, ledger.get(unit), eng.get(unit),
-                                   convo.now_ms())
-    await convo.set_migrated(env, user)
 
 
 class Default(WorkerEntrypoint):
@@ -698,7 +644,6 @@ class Default(WorkerEntrypoint):
             client_id = str(body.get("client_id") or "")[:64] or None
             now = convo.now_ms()
             tz = clamp_tz(body.get("tz"))
-            await _migrate(self.env, user)
             await convo.set_tz(self.env, user, tz)
             mid, st, wake, due = await _store_user_message(
                 self.env, user, unit, text, now, tz, client_id=client_id)
@@ -729,7 +674,6 @@ class Default(WorkerEntrypoint):
             dur = max(0, min(60_000, int(body.get("dur") or 0)))
             now = convo.now_ms()
             tz = clamp_tz(body.get("tz"))
-            await _migrate(self.env, user)
             await convo.set_tz(self.env, user, tz)
             await self.env.DATA.put(f"{user}/voice/{client_id}", audio)
             await self.env.DATA.put(f"{user}/voice/{client_id}.type", mime)
@@ -756,7 +700,6 @@ class Default(WorkerEntrypoint):
             after = int(query.get("after") or 0)
             before = int(query.get("before") or 0)
             limit = min(100, max(1, int(query.get("limit") or 50)))
-            await _migrate(self.env, user)
             contact = await _contact(self.env, unit) or {}
             await self._kick_due(self.env, user, unit)
             now = convo.now_ms()
@@ -801,7 +744,6 @@ class Default(WorkerEntrypoint):
         if request.method == "GET" and path.endswith("/conversations"):
             if not user:
                 return Response.json({"error": "请先登录"}, status=401)
-            await _migrate(self.env, user)
             now = convo.now_ms()
             tz = int((await convo.prefs(self.env, user))["tz_offset"])
             if not await convo.has_messages(self.env, user):

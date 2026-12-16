@@ -160,15 +160,15 @@ async def load_all(env, user: str, units: list[str], now: int | None = None) -> 
 async def prefs(env, user: str) -> dict:
     row = await _first(env, "SELECT * FROM prefs WHERE user=?", user)
     if row is None:
-        await env.DB.prepare("INSERT INTO prefs(user,notif) VALUES(?,'off') ON CONFLICT(user) DO NOTHING").bind(user).run()
+        await env.DB.prepare("INSERT INTO prefs(user,notif,created_at) VALUES(?,'off',?) ON CONFLICT(user) DO NOTHING").bind(user, now_ms()).run()
         row = await _first(env, "SELECT * FROM prefs WHERE user=?", user)
     return row
 
 
 async def set_tz(env, user: str, tz: int) -> None:
     await env.DB.prepare(
-        "INSERT INTO prefs(user,tz_offset) VALUES(?,?) "
-        "ON CONFLICT(user) DO UPDATE SET tz_offset=excluded.tz_offset").bind(user, tz).run()
+        "INSERT INTO prefs(user,tz_offset,created_at) VALUES(?,?,?) "
+        "ON CONFLICT(user) DO UPDATE SET tz_offset=excluded.tz_offset").bind(user, tz, now_ms()).run()
 
 
 CAP_MIN = {"free": 30, "plus": 90}
@@ -177,21 +177,16 @@ CAP_MIN = {"free": 30, "plus": 90}
 async def set_plan(env, user: str, plan: str) -> str:
     plan = plan if plan in CAP_MIN else "free"
     await env.DB.prepare(
-        "INSERT INTO prefs(user,plan) VALUES(?,?) "
-        "ON CONFLICT(user) DO UPDATE SET plan=excluded.plan").bind(user, plan).run()
+        "INSERT INTO prefs(user,plan,created_at) VALUES(?,?,?) "
+        "ON CONFLICT(user) DO UPDATE SET plan=excluded.plan").bind(user, plan, now_ms()).run()
     return plan
 
 
 async def set_notif(env, user: str, notif: str) -> None:
     await env.DB.prepare(
-        "INSERT INTO prefs(user,notif) VALUES(?,?) "
-        "ON CONFLICT(user) DO UPDATE SET notif=excluded.notif").bind(user, notif).run()
+        "INSERT INTO prefs(user,notif,created_at) VALUES(?,?,?) "
+        "ON CONFLICT(user) DO UPDATE SET notif=excluded.notif").bind(user, notif, now_ms()).run()
 
-
-async def set_migrated(env, user: str) -> None:
-    await env.DB.prepare(
-        "INSERT INTO prefs(user,migrated) VALUES(?,1) "
-        "ON CONFLICT(user) DO UPDATE SET migrated=1").bind(user).run()
 
 
 async def seed_proactive(env, user: str, unit: str, led: dict, eng,

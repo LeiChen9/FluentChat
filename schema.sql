@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS prefs (
   notif TEXT NOT NULL DEFAULT 'off',
   plan TEXT NOT NULL DEFAULT 'free',
   tz_offset INTEGER NOT NULL DEFAULT -480,
-  migrated INTEGER NOT NULL DEFAULT 0
+  created_at INTEGER NOT NULL DEFAULT 0
 );
 
 -- 调度真源：一行一个待办。state 只走 pending -> leased -> done|dead。
