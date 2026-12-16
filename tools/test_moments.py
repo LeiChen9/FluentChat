@@ -56,8 +56,8 @@ class Env:
 async def main():
     env = Env()
     rows = await moments.feed(env, "u1", 0, 20)
-    assert len(rows) == 4, rows
-    assert [r["unit"] for r in rows] == [
+    assert len(rows) == 12, rows
+    assert [r["unit"] for r in rows[:4]] == [
         "persona-leo", "persona-chole", "persona-sam", "persona-Fiona"]
     print("✓ seed / feed order")
 

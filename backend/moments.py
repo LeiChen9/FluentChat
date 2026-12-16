@@ -40,6 +40,14 @@ SEED = (
     ("canon:persona-chole:seed-1", "persona-chole", "Found a shopping list tucked inside a secondhand novel. Keeping it, obviously.", 4),
     ("canon:persona-sam:seed-1", "persona-sam", "One bass, two hours of patience. Worth it.", 7),
     ("canon:persona-Fiona:seed-1", "persona-Fiona", "A good class starts with one sentence.", 10),
+    ("canon:persona-leo:seed-2", "persona-leo", "New spot by the park this week. The early crowd is mostly dogs and one guy who orders whatever's hot.", 13),
+    ("canon:persona-chole:seed-2", "persona-chole", "A wedding order arrived with one wrong colour ribbon. Tied it anyway — honestly it looked better than the plan.", 15),
+    ("canon:persona-sam:seed-2", "persona-sam", "Spent the morning on the porch with the old bass, working the same bar over and over. My fingers remember more than I do.", 17),
+    ("canon:persona-Fiona:seed-2", "persona-Fiona", "One student finally asked a question she'd been sitting on for a week. The whole room leaned in.", 19),
+    ("canon:persona-leo:seed-3", "persona-leo", "A regular left a ten-dollar tip for a three-dollar coffee and vanished before I could say thanks. Still thinking about it.", 23),
+    ("canon:persona-chole:seed-3", "persona-chole", "Rain all afternoon, so the shop smelled like wet leaves and tulips. Read two pages at the counter between customers.", 24),
+    ("canon:persona-sam:seed-3", "persona-sam", "Tried a new stretch of the river before sunrise. Caught nothing, saw a heron, called it even.", 26),
+    ("canon:persona-Fiona:seed-3", "persona-Fiona", "Copied a line from a poem onto a sticky note for tomorrow's class. Might be the only lesson plan I need.", 27),
 )
 
 
@@ -95,8 +103,8 @@ async def _chain(messages: list[dict]) -> str:
 
 async def ensure_seed(env, now: int | None = None) -> None:
     row = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM moment_posts WHERE scope='canon'").first()
-    if row and int(row["n"] or 0):
+        "SELECT COUNT(*) AS n FROM moment_posts WHERE id LIKE 'canon:%:seed-%'").first()
+    if row and int(row["n"] or 0) >= len(SEED):
         return
     now = now or now_ms()
     for post_id, unit, text, days in SEED:

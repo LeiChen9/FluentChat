@@ -288,6 +288,12 @@ export function initCalls({ show, back }) {
     if (!rec.turns?.length) await loadTurns(rec);
     openId = id;
     renderDetail(rec);
+    if (!rec.review && !rec.autoTried && !state.has(rec.id)
+        && rec.turns?.some((t) => t.who === "me")) {
+      rec.autoTried = true;
+      persistOne(rec);
+      runReview(rec);
+    }
     if (go) show();
   }
 

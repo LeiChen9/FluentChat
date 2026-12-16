@@ -7,6 +7,8 @@ self.addEventListener("push", (e) => {
     body: d.body || "New message for you.",
     tag: d.unit || "fluentchat", // 同一会话连着来只刷横幅，不堆角标
     renotify: true,
+    icon: "/assets/FluentChat.png",
+    badge: "/assets/FluentChat.png",
     data: { unit: d.unit || "" },
   }));
 });

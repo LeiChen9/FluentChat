@@ -1,8 +1,8 @@
-import { initChat } from "./live.js?v=20261210-14";
+import { initChat } from "./live.js?v=20261210-15";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { initCalls, setCallsUser } from "./calls.js?v=20261210-06";
+import { initCalls, setCallsUser } from "./calls.js?v=20261210-07";
 import { initClass } from "./class.js?v=20261210-01";
-import { initMoments } from "./moments.js?v=20261210-04";
+import { initMoments } from "./moments.js?v=20261210-05";
 import { maybeShowIntro } from "./intro.js?v=11";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
@@ -559,25 +559,29 @@ const keepNote = document.getElementById("keep-note");
 const keepClose = document.getElementById("keep-close");
 const keepNotif = document.getElementById("keep-notif");
 if (keepSheet && keepNote && keepClose && keepNotif) {
-  const keepDone = () => {
-    try { localStorage.setItem("fluentchat:keep:v1", "1"); } catch {}
+  const keepDone = (forever) => {
+    try { if (forever) localStorage.setItem("fluentchat:keep:v1", "1"); } catch {}
     keepSheet.hidden = true;
   };
-  keepClose.addEventListener("click", keepDone);
+  keepClose.addEventListener("click", () => keepDone(false));
   keepNotif.addEventListener("click", () => {
-    keepDone();
+    keepDone(true);
     notifSheet.hidden = false;
   });
   window.addEventListener("fc:sent", () => {
     try { if (localStorage.getItem("fluentchat:keep:v1")) return; } catch {}
     if (!("Notification" in window) || Notification.permission !== "default") return;
+    let n = 0;
+    try { n = Number(localStorage.getItem("fluentchat:keep:n") || 0); } catch {}
+    if (n >= 2) return;
+    try { localStorage.setItem("fluentchat:keep:n", String(n + 1)); } catch {}
     const iOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
     const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
     keepNote.textContent = iOS && !standalone
       ? "在 Safari 的分享菜单里「添加到主屏幕」，再从图标打开。"
       : "从浏览器菜单「添加到主屏幕」，Leo 才能找到你。";
     keepSheet.hidden = false;
-  }, { once: true });
+  });
 }
 
 initPushUI();
