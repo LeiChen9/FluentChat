@@ -673,10 +673,17 @@ async def next_push(env, user: str, unit: str, seen: int):
     return {**row, "text": msg["text"] if msg else ""}
 
 
-async def mark_pushed(env, user: str, unit: str, now: int) -> None:
+async def max_msg_id(env, user: str, unit: str) -> int:
+    row = await _first(env, "SELECT COALESCE(MAX(id),0) AS m FROM messages WHERE user=? AND unit=?", user, unit)
+    return int((row or {}).get("m") or 0)
+
+
+async def mark_pushed(env, user: str, unit: str, now: int, up_to_id: int = 0) -> None:
+    if up_to_id <= 0:
+        up_to_id = await max_msg_id(env, user, unit)
     await env.DB.prepare(
         "UPDATE messages SET pushed_at=? WHERE user=? AND unit=? AND pushed_at IS NULL "
-        "AND role='ai' AND kind='text' AND hidden=0").bind(now, user, unit).run()
+        "AND role='ai' AND kind='text' AND hidden=0 AND id<=?").bind(now, user, unit, up_to_id).run()
 
 
 async def bump_push_attempts(env, user: str, unit: str, now: int) -> None:

@@ -2,7 +2,7 @@ import { initChat } from "./live.js?v=20261216-03";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls, setCallsUser } from "./calls.js?v=20261210-07";
 import { initClass } from "./class.js?v=20261210-01";
-import { initMoments } from "./moments.js?v=20261210-05";
+import { initMoments } from "./moments.js?v=20261216-04";
 import { maybeShowIntro } from "./intro.js?v=12";
 import { isIOSTab } from "./platform.js?v=1";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。

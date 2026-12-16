@@ -1422,20 +1422,21 @@ class Default(WorkerEntrypoint):
 
     async def _push_unit(self, env, user: str, unit: str) -> None:
         now = convo.now_ms()
+        cutoff = await convo.max_msg_id(env, user, unit)
         pref = await convo.prefs(env, user)
         if pref["notif"] == "off":
-            await convo.mark_pushed(env, user, unit, now)
+            await convo.mark_pushed(env, user, unit, now, cutoff)
             return
         conv = await convo.load(env, user, unit, now)
         nxt = await convo.next_push(env, user, unit, int(conv["user_seen_seq"] or 0))
         if not nxt:
-            await convo.mark_pushed(env, user, unit, now)  # nothing new to notify
+            await convo.mark_pushed(env, user, unit, now, cutoff)  # nothing new to notify
             return
         if await convo.visible_devices(env, user, now):
             return  # in the app; /away will retry
         subs = await _load_subs(env, user)
         if not subs:
-            await convo.mark_pushed(env, user, unit, now)
+            await convo.mark_pushed(env, user, unit, now, cutoff)
             return
         payload = {"title": NAMES.get(unit, unit),
                    "body": nxt["text"] if pref["notif"] == "preview" else "给你发来一条新消息",
@@ -1463,4 +1464,4 @@ class Default(WorkerEntrypoint):
         if codes and all(c == 0 or c >= 500 for c in codes) and keep:
             await convo.bump_push_attempts(env, user, unit, now)
             return  # transient failure: retry next tick
-        await convo.mark_pushed(env, user, unit, now)
+        await convo.mark_pushed(env, user, unit, now, cutoff)
