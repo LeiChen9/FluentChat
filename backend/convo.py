@@ -227,7 +227,7 @@ async def recent(env, user: str, unit: str, limit: int = 30) -> list:
     rows = await _all(env,
         "SELECT id,role,text,t,kind,hidden FROM messages "
         "WHERE user=? AND unit=? AND kind IN ('text','transcript','voice') "
-        "ORDER BY id DESC LIMIT ?", user, unit, limit)
+        "AND hidden=0 ORDER BY id DESC LIMIT ?", user, unit, limit)
     return list(reversed(rows))
 
 
@@ -656,8 +656,9 @@ async def visible_devices(env, user: str, now: int) -> set[str]:
 
 async def users_with_unpushed(env, limit: int = 20) -> list[str]:
     rows = await _all(env,
-        "SELECT DISTINCT user FROM messages WHERE pushed_at IS NULL AND role='ai' "
-        "AND kind='text' AND hidden=0 LIMIT ?", limit)
+        "SELECT user FROM messages WHERE pushed_at IS NULL AND role='ai' "
+        "AND kind='text' AND hidden=0 GROUP BY user "
+        "ORDER BY MIN(t) ASC LIMIT ?", limit)
     return [r["user"] for r in rows]
 
 

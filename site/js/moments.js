@@ -1,7 +1,7 @@
 // 朋友圈：global canon + 当前用户 overlay；文字、点赞、评论都在这里。
 import { el } from "./dom.js?v=1";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { fmtRowTime } from "./live.js?v=20261216-03";
+import { fmtRowTime } from "./live.js?v=20261216-04";
 
 const DEFAULT_AVATAR = "assets/npc-cat.webp";
 
@@ -17,6 +17,11 @@ export function initMoments() {
   let peoplePromise = null;
   let viewer = { name: "You", avatar: DEFAULT_AVATAR };
   let loading = false;
+  let lastPublished = 0;
+  const moreBtn = document.createElement("button");
+  moreBtn.className = "moment-more";
+  moreBtn.textContent = "加载更多";
+  moreBtn.hidden = true;
 
   async function refresh() {
     if (!list || loading) return;
@@ -38,9 +43,13 @@ export function initMoments() {
       const rows = Array.isArray(data.moments) ? data.moments : [];
       if (!rows.length) {
         list.append(el("p", "moment-empty", "今天很安静。"));
+        moreBtn.hidden = true;
         return;
       }
       for (const m of rows) list.append(card(m, byUnit));
+      lastPublished = rows[rows.length - 1].published_at || 0;
+      moreBtn.hidden = rows.length < 20;
+      if (!moreBtn.parentElement) list.parentNode?.insertBefore?.(moreBtn, list.nextSibling);
     } catch {
       list.replaceChildren(el("p", "moment-empty", "朋友圈暂时很安静。"));
     } finally {
@@ -67,6 +76,21 @@ export function initMoments() {
     if (form) form.hidden = true;
   });
   renderCover();
+  moreBtn.addEventListener("click", async () => {
+    if (loading || !lastPublished) return;
+    loading = true;
+    try {
+      const res = await fetch(`/moments?before=${lastPublished}&limit=20`, { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const rows = Array.isArray(data.moments) ? data.moments : [];
+      const people = await (peoplePromise ??= loadContacts()).catch(() => []);
+      const byUnit = new Map((people || []).map((p) => [p.id, p]));
+      for (const m of rows) list.append(card(m, byUnit));
+      if (rows.length) lastPublished = rows[rows.length - 1].published_at || lastPublished;
+      moreBtn.hidden = rows.length < 20;
+    } catch {} finally { loading = false; }
+  });
 
   function card(m, byUnit) {
     const p = author(m.unit, byUnit);

@@ -432,12 +432,15 @@ async def _prepare_reply(env, user: str, unit: str, now: int, tz: int):
 async def _store_user_message(env, user: str, unit: str, text: str, now: int,
                               tz: int, *, kind: str = "text",
                               client_id: str | None = None, dur: int = 0,
-                              log: str = ""):
-    """Store a user turn and arm the reply job; returns (mid, st, wake, due)."""
-    st, wake, due, warm = await _prepare_reply(env, user, unit, now, tz)
+                              log: str = "", arm_reply: bool = True):
+    """Store a user turn and (optionally) arm the reply job; returns (mid, st, wake, due)."""
+    if arm_reply:
+        st, wake, due, warm = await _prepare_reply(env, user, unit, now, tz)
+    else:
+        st, wake, due, warm = "active", 0, 0, False
     mid, created = await convo.append(env, user, unit, "me", text, now,
                                       kind=kind, client_id=client_id, dur=dur)
-    if created:
+    if created and arm_reply:
         await convo.enqueue(env, user, unit, "reply", due,
                             f"reply:{user}:{unit}:{mid}", {"msg_id": mid}, now)
         await convo.ensure_job(env, user, "", "level_tick",
@@ -446,6 +449,9 @@ async def _store_user_message(env, user: str, unit: str, text: str, now: int,
         tag = "voice" if kind == "voice" else "msg"
         print(f"[{tag}] {user}/{unit} id={mid} status={st} due={due}"
               + (f" {log}" if log else ""))
+    elif created:
+        tag = "voice" if kind == "voice" else "msg"
+        print(f"[{tag}] {user}/{unit} id={mid} (no reply) {log}".strip())
     else:
         nxt = await convo.pending_due(env, user, unit)
         due = int(nxt["due_at"]) if nxt else 0
@@ -687,7 +693,8 @@ class Default(WorkerEntrypoint):
             text = transcript or ""
             mid, st, wake, due = await _store_user_message(
                 self.env, user, unit, text, now, tz, kind="voice",
-                client_id=client_id, dur=dur, log=" ".join(trace))
+                client_id=client_id, dur=dur, log=" ".join(trace),
+                arm_reply=bool(text))
             return Response.json({"id": mid, "t": now, "status": st,
                                   "wake_at": wake, "reply_due_at": due})
 

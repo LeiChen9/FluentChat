@@ -1,8 +1,8 @@
-import { initChat } from "./live.js?v=20261216-03";
+import { initChat } from "./live.js?v=20261216-04";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls, setCallsUser } from "./calls.js?v=20261210-07";
 import { initClass } from "./class.js?v=20261210-01";
-import { initMoments } from "./moments.js?v=20261216-04";
+import { initMoments } from "./moments.js?v=20261216-05";
 import { maybeShowIntro } from "./intro.js?v=12";
 import { isIOSTab } from "./platform.js?v=1";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
@@ -424,6 +424,7 @@ document.getElementById("sub-cta")?.addEventListener("click", async (e) => {
 
 document.getElementById("me-next-go")?.addEventListener("click", () => showView("class"));
 window.addEventListener("fc:go-me", () => showView("me"));
+window.addEventListener("fc:stats-refresh", () => { try { paintStats(); } catch {} });
 
 // 冷启动点通知：SW 带 ?unit= 打开，等联系人就绪后直接进对话
 function openFromPush() {
@@ -437,7 +438,7 @@ function openFromPush() {
       chat.open(p, { networkFirst: true });
       return;
     }
-    if (++tries < 50) setTimeout(tryOpen, 200);
+    if (++tries < 150) setTimeout(tryOpen, 200);
   };
   tryOpen();
 }
@@ -489,6 +490,7 @@ async function ensurePush() {
   try {
     setNote("订阅中…");
     const reg = await navigator.serviceWorker.register("sw.js");
+    await navigator.serviceWorker.ready;
     const perm = await Notification.requestPermission();
     if (perm !== "granted") { setNote(perm === "denied" ? "已被拒绝 — 请在系统设置里开启" : "还没授权 — 再试一次"); return false; }
     let res = await fetch("/push/pubkey");

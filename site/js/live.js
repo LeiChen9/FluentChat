@@ -986,6 +986,7 @@ export function initChat({ show, back, openCall, openClass }) {
       const why = [e.message, e.name && e.name !== "Error" ? `(${e.name})` : "",
         e.cause ? `[${e.cause}]` : ""].filter(Boolean).join(" ");
       abortCall(u, why, e.status === 403);
+      if (e.status === 403) window.dispatchEvent(new CustomEvent("fc:stats-refresh"));
       if (e.status === 403 && target.startsWith("persona-") && !body.querySelector(".msg--quota")) {
         const note = document.createElement("button");
         note.className = "msg msg--quota";
