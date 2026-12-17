@@ -151,9 +151,9 @@ async def reset(body: dict) -> Response:
     if len(password) < MIN_PASSWORD:
         raise Bad(f"密码至少 {MIN_PASSWORD} 位")
     users = await load_users()
+    await _consume_code(name, code)
     if name not in users:
         raise Bad("验证码不对或已过期")
-    await _consume_code(name, code)
     salt = secrets.token_hex(8)
     users[name].update({"salt": salt, "digest": _digest(salt, password)})
     await save_users(users)

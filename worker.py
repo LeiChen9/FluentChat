@@ -1081,14 +1081,20 @@ class Default(WorkerEntrypoint):
             p = urlsplit(str(request.url)).path
             kind = p.rsplit(".", 1)[-1].lower() if "." in p.rsplit("/", 1)[-1] else ""
             long_c = kind in ("js", "css", "m4a", "webp", "jpg", "jpeg", "png", "svg", "ico")
-            if long_c or kind == "html" or p.endswith("/"):
-                cc = ("public, max-age=86400, stale-while-revalidate=604800"
-                      if long_c else "no-cache")
-                headers = {k: v for k, v in res.headers.items()
-                           if k.lower() != "cache-control"}
-                headers["cache-control"] = cc
-                return Response(res.body, status=res.status, headers=headers)
-            return res
+            versioned = bool(urlsplit(str(request.url)).query)
+            if p.endswith("sw.js"):
+                cc = "no-cache"
+            elif kind == "html" or p.endswith("/"):
+                cc = "no-cache"
+            elif long_c:
+                cc = ("public, max-age=31536000, immutable" if versioned
+                      else "public, max-age=86400, stale-while-revalidate=604800")
+            else:
+                return res
+            headers = {k: v for k, v in res.headers.items()
+                       if k.lower() != "cache-control"}
+            headers["cache-control"] = cc
+            return Response(res.body, status=res.status, headers=headers)
 
         return Response.json({"error": "用 POST"}, status=405)
 
