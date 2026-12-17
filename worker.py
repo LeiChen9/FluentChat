@@ -193,6 +193,7 @@ async def _auth_route(fn, request) -> Response:
         body = await request.json()
     except Exception:
         body = {}
+    auth._secure_cookie = str(getattr(request, "url", "")).startswith("https://")
     try:
         return await fn(body)
     except auth.Bad as e:

@@ -85,11 +85,17 @@ def _code_hash(name: str, code: str) -> str:
     return hashlib.sha256(f"code:{name}:{code}".encode()).hexdigest()
 
 
-def _cookie_header(value: str) -> dict:
+_secure_cookie = True
+
+
+def _cookie_header(value: str, secure: bool | None = None) -> dict:
     """Set-Cookie。SameSite=Lax 够同源站用；加上后端签 token 后推给 Chrome、
     Safari 线上就行。Max-Age 一年常驻；logout 用空值 + Max-Age=0 即当场过期。"""
+    if secure is None:
+        secure = _secure_cookie
     max_age = 31536000 if value else 0
-    cookie = f"{COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+    flags = "HttpOnly; SameSite=Lax" + ("; Secure" if secure else "")
+    cookie = f"{COOKIE}={value}; Path=/; Max-Age={max_age}; {flags}"
     return {"set-cookie": cookie}
 
 
