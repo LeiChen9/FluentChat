@@ -1440,6 +1440,7 @@ class Default(WorkerEntrypoint):
             await convo.mark_pushed(env, user, unit, now, cutoff)  # nothing new to notify
             return
         if await convo.visible_devices(env, user, now):
+            await convo.mark_pushed(env, user, unit, now, int(conv["user_seen_seq"] or 0))
             return  # in the app; /away will retry
         subs = await _load_subs(env, user)
         if not subs:
