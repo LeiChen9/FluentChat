@@ -1,4 +1,4 @@
-import { isStandalone, isIOSTab } from "./platform.js?v=1";
+import { isStandalone, isIOSTab } from "./platform.js?v=2";
 
 const KEY = "fluentchat:intro:v1";
 

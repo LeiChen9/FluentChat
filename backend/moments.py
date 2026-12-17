@@ -234,7 +234,7 @@ async def _refresh_closeness(env, user: str, unit: str) -> float:
         "SELECT "
         "SUM(CASE WHEN kind='text' THEN 1 ELSE 0 END) AS texts, "
         "SUM(CASE WHEN kind='call' THEN 1 ELSE 0 END) AS calls "
-        "FROM messages WHERE user=? AND unit=?").bind(user, unit).first()
+        "FROM messages WHERE user=? AND unit=? AND hidden=0").bind(user, unit).first()
     texts = int(row["texts"] or 0) if row else 0
     calls = int(row["calls"] or 0) if row else 0
     score = min(0.95, 0.1 + min(0.55, texts / 300) + min(0.3, calls / 8))

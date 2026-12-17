@@ -1,10 +1,10 @@
-import { initChat } from "./live.js?v=20261216-04";
+import { initChat } from "./live.js?v=20261216-05";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls, setCallsUser } from "./calls.js?v=20261210-07";
 import { initClass } from "./class.js?v=20261210-01";
 import { initMoments } from "./moments.js?v=20261216-05";
 import { maybeShowIntro } from "./intro.js?v=12";
-import { isIOSTab } from "./platform.js?v=1";
+import { isIOSTab } from "./platform.js?v=2";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
 const VIEWS = ["chats", "class", "class-topic", "calls", "moments", "me", "chat", "call"];
 // 子页 push 进去后底部仍然亮着所属的 tab。
@@ -477,7 +477,7 @@ const setErr = (t) => {
 function initPushUI() {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) { setNote("此浏览器不支持推送"); pushBtn.disabled = true; return; }
   if (isIOSTab()) { setNote("先添加到主屏幕，再回来打开"); pushBtn.disabled = true; return; }
-  navigator.serviceWorker.register("sw.js").then((reg) => reg.pushManager.getSubscription()).then((sub) => {
+  navigator.serviceWorker.register("sw.js?v=20261216-05").then((reg) => reg.pushManager.getSubscription()).then((sub) => {
     if (sub) setNote("之前已订阅 — 点一下与服务器重新同步");
     // 无订阅时默认文案保留，由用户按下按钮来真开
   }).catch(() => setNote("此浏览器不支持推送"));
@@ -489,7 +489,7 @@ async function ensurePush() {
   setErr("");
   try {
     setNote("订阅中…");
-    const reg = await navigator.serviceWorker.register("sw.js");
+    const reg = await navigator.serviceWorker.register("sw.js?v=20261216-05");
     await navigator.serviceWorker.ready;
     const perm = await Notification.requestPermission();
     if (perm !== "granted") { setNote(perm === "denied" ? "已被拒绝 — 请在系统设置里开启" : "还没授权 — 再试一次"); return false; }

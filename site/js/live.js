@@ -65,6 +65,9 @@ export function initChat({ show, back, openCall, openClass }) {
   let micGranted = false;
 
   let audioCtx = null;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && audioCtx?.state === "suspended") audioCtx.resume().catch(() => {});
+  });
   let micStream = null;
   let micSrc = null;
   let micProc = null;
