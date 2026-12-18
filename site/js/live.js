@@ -3,8 +3,9 @@
 // 已读 = POST /seen；通话仍是浏览器直连 Gemini Live，只把转写回传服务端。
 // 音频双向：AI 声音在浏览器直接播（24kHz PCM16），麦克风分片上行（16kHz PCM16）。
 
-import { loadContacts } from "./personas.js?v=20261114-5";
-import { saveCall, fmtDur } from "./calls.js?v=20261210-07";
+import { api, isBrowserOnline } from "./net.js?v=2";
+import { loadContacts } from "./personas.js?v=20261218-01";
+import { saveCall, fmtDur } from "./calls.js?v=20261218-01";
 import { fmtRowTime } from "./time.js?v=1";
 
 const WS_BASE =
@@ -81,6 +82,8 @@ export function initChat({ show, back, openCall, openClass }) {
   let oldestId = 0, noOlder = false, loadingOlder = false, olderBuf = null, scrollLock = true;
   let pollTimer = 0;
   let pollBusy = false;
+  let pollFail = 0;
+  let listTimer = 0, listBusy = false, listFail = 0, listQueued = false;
   let openSeq = 0;
   const pendingNodes = new Map(); // client_id -> 乐观气泡 node
   const drawnIds = new Set();     // 已上屏的服务端消息 id
@@ -126,38 +129,63 @@ export function initChat({ show, back, openCall, openClass }) {
   const tabBadge = document.querySelector('.tab[data-view="chats"]')
     ?.appendChild(Object.assign(document.createElement("i"), { className: "tab__badge", hidden: true }));
 
+  const browserOnline = () => isBrowserOnline();
+
   async function refresh() {
-    const res = await fetch("/conversations");
-    if (res.status === 401) { window.dispatchEvent(new CustomEvent("fc:unauth")); return; }
-    if (!res.ok) return;
-    const data = await res.json();
-    let total = 0;
-    for (const c of data.conversations || []) {
-      statusMap.set(c.unit, c.status);
-      const row = rowOf.get(c.unit);
-      if (!row) continue;
-      row.dot.className = `dot dot--${c.status}`;
-      const last = c.last;
-      if (last) {
-        const who = last.role === "me" ? "你：" : "";
-        const shown = last.kind === "call" ? callName(last.text)
-          : last.kind === "image" ? "[图片]"
-          : last.kind === "sticker" ? "[表情]" : last.text;
-        row.preview.textContent = last.kind === "voice" ? `${who}语音消息` : clip(who + shown);
-        row.time.textContent = fmtRowTime(last.t);
-        row.at = last.t;
-      } else {
-        row.preview.textContent = "";
-        row.time.textContent = "";
-        row.at = 0;
+    if (!browserOnline() || document.visibilityState !== "visible") return false;
+    if (listBusy) { listQueued = true; return false; }
+    listBusy = true;
+    clearTimeout(listTimer);
+    listTimer = 0;
+    let again = true, delay = 15000, ok = false;
+    try {
+      const { data } = await api("/conversations", { cache: "no-store", timeout: 10000, retries: 1 });
+      if (!data || !Array.isArray(data.conversations)) throw new Error("会话数据格式不对");
+      let total = 0;
+      for (const c of data.conversations) {
+        statusMap.set(c.unit, c.status);
+        const row = rowOf.get(c.unit);
+        if (!row) continue;
+        row.dot.className = `dot dot--${c.status}`;
+        const last = c.last;
+        if (last) {
+          const who = last.role === "me" ? "你：" : "";
+          const shown = last.kind === "call" ? callName(last.text)
+            : last.kind === "image" ? "[图片]"
+            : last.kind === "sticker" ? "[表情]" : last.text;
+          row.preview.textContent = last.kind === "voice" ? `${who}语音消息` : clip(who + shown);
+          row.time.textContent = fmtRowTime(last.t);
+          row.at = last.t;
+        } else {
+          row.preview.textContent = "";
+          row.time.textContent = "";
+          row.at = 0;
+        }
+        const n = unit?.id === c.unit ? 0 : (c.unread || 0);
+        row.badge.hidden = !n;
+        row.badge.textContent = n;
+        total += n;
       }
-      const n = unit?.id === c.unit ? 0 : (c.unread || 0);
-      row.badge.hidden = !n;
-      row.badge.textContent = n;
-      total += n;
+      sortRows();
+      if (tabBadge) { tabBadge.hidden = !total; tabBadge.textContent = total; }
+      listFail = 0;
+      ok = true;
+    } catch (e) {
+      if (e.status === 401) {
+        again = false;
+        listQueued = false;
+        return false;
+      }
+      listFail += 1;
+      delay = Math.min(60000, 15000 * 2 ** Math.min(listFail - 1, 2));
+    } finally {
+      listBusy = false;
+      if (again) {
+        if (listQueued) { listQueued = false; setTimeout(refresh, 0); }
+        else listTimer = setTimeout(refresh, delay);
+      }
     }
-    sortRows();
-    if (tabBadge) { tabBadge.hidden = !total; tabBadge.textContent = total; }
+    return ok;
   }
 
   loadContacts().then((list) => {
@@ -212,10 +240,6 @@ export function initChat({ show, back, openCall, openClass }) {
 
     refresh();
   });
-
-  setInterval(() => {
-    if (document.visibilityState === "visible") refresh();
-  }, 15_000);
 
   // ── 小工具 ───────────────────────────────────────────────────────────
   function scrollDown(force) {
@@ -492,36 +516,35 @@ export function initChat({ show, back, openCall, openClass }) {
   function seen(seq) {
     if (!unit || !seq || seq <= lastSeenSent) return;
     lastSeenSent = seq;
-    fetch("/seen", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: unit.id, seq }),
-    }).catch(() => {});
+    api("/seen", { method: "POST", body: { unit: unit.id, seq }, timeout: 8000 }).catch(() => {});
     const row = rowOf.get(unit.id);
     if (row) { row.badge.hidden = true; row.badge.textContent = 0; }
   }
 
   // ── 轮询当前对话 ─────────────────────────────────────────────────────
   function stopPoll() {
-    if (pollTimer) clearInterval(pollTimer);
+    if (pollTimer) clearTimeout(pollTimer);
     pollTimer = 0;
   }
   function startPoll() {
     stopPoll();
-    pollTimer = setInterval(poll, 1500);
+    pollFail = 0;
+    if (!unit) return;
     poll();
   }
   async function poll() {
-    if (!unit || pollBusy || document.visibilityState !== "visible") return;
+    if (!unit || pollBusy) return;
+    if (!browserOnline() || document.visibilityState !== "visible") return;
     const u = unit, seq = openSeq;
     pollBusy = true;
+    let again = true;
     try {
-      const res = await fetch(`/conversation?unit=${encodeURIComponent(u.id)}&after=${lastId}`);
-      if (res.status === 401) { window.dispatchEvent(new CustomEvent("fc:unauth")); return; }
-      if (!res.ok) { if (seq === openSeq) setChatState("同步失败，重试中…"); return; }
+      const { data } = await api(
+        `/conversation?unit=${encodeURIComponent(u.id)}&after=${lastId}`,
+        { cache: "no-store", timeout: 10000, retries: 1 },
+      );
       if (seq !== openSeq) return;
-      const data = await res.json();
-      if (seq !== openSeq) return;
+      if (!data || typeof data !== "object") throw new Error("会话数据格式不对");
       if (data.messages?.length) {
         hideTyping();
         for (const m of data.messages) {
@@ -533,9 +556,23 @@ export function initChat({ show, back, openCall, openClass }) {
       }
       updateHeader(data);
       if (data.messages?.length) seen(lastId);
-    } catch {
-      if (seq === openSeq && unit) setChatState("连接中断，重试中…");
-    } finally { pollBusy = false; }
+      pollFail = 0;
+    } catch (e) {
+      if (e.status === 401) { again = false; return; }
+      if (seq !== openSeq || !unit) return;
+      pollFail += 1;
+      setChatState(e.offline ? "连接中断，重试中…" : (e.message || "同步失败，重试中…"));
+    } finally {
+      pollBusy = false;
+      if (again && unit && seq === openSeq && browserOnline()
+          && document.visibilityState === "visible") {
+        const delay = pollFail
+          ? Math.min(30000, 1500 * 2 ** Math.min(pollFail - 1, 5))
+          : 1500;
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(poll, delay);
+      }
+    }
   }
 
   // ── 打开 / 关闭 ──────────────────────────────────────────────────────
@@ -577,28 +614,38 @@ export function initChat({ show, back, openCall, openClass }) {
     }
 
     try {
-      const res = await fetch(`/conversation?unit=${encodeURIComponent(u.id)}&limit=50`);
+      const { data } = await api(
+        `/conversation?unit=${encodeURIComponent(u.id)}&limit=50`,
+        { cache: "no-store", timeout: 12000, retries: 1 },
+      );
       if (seq !== openSeq || !unit) return;
-      if (res.ok) {
-        const data = await res.json();
-        if (seq !== openSeq) return;
-        const rows = data.messages || [];
-        if (!rows.length && unitCache.length) {
-          unitCache = [];
-          body.innerHTML = "";
-          lastId = 0;
-          try { localStorage.removeItem(cacheKey(u.id)); } catch {}
-        } else {
-          for (const m of rows) render(m);
-          remember(rows);
-          if ((data.cursor || 0) > lastId) lastId = data.cursor;
-          if (rows[0]?.id) oldestId = rows[0].id;
-          noOlder = rows.length < 50;
-          if (document.visibilityState === "visible" && lastId) seen(lastId);
-        }
-        updateHeader(data);
+      if (!data || !Array.isArray(data.messages)) throw new Error("会话数据格式不对");
+      const rows = data.messages;
+      if (!rows.length && unitCache.length) {
+        unitCache = [];
+        body.innerHTML = "";
+        lastId = 0;
+        oldestId = 0;
+        lastStamp = null;
+        drawnIds.clear();
+        pendingNodes.clear();
+        try { localStorage.removeItem(cacheKey(u.id)); } catch {}
+      } else {
+        for (const m of rows) render(m);
+        remember(rows);
+        if ((data.cursor || 0) > lastId) lastId = data.cursor;
+        if (rows[0]?.id) oldestId = rows[0].id;
+        noOlder = rows.length < 50;
+        if (document.visibilityState === "visible" && lastId) seen(lastId);
       }
-    } catch {}
+      updateHeader(data);
+    } catch (e) {
+      if (e.status === 401) return;
+      if (seq === openSeq && unit) {
+        setChatState(unitCache.length ? "连接中断，显示缓存" : "连接中断，重试中…");
+      }
+    }
+    if (seq !== openSeq || !unit) return;
     show?.();
     scrollDown(true);
     refreshMicNudge();
@@ -612,11 +659,12 @@ export function initChat({ show, back, openCall, openClass }) {
     const seq = openSeq;
     const keepStamp = lastStamp;
     try {
-      const res = await fetch(`/conversation?unit=${encodeURIComponent(unit.id)}&before=${oldestId}&limit=50`);
-      if (!res.ok || seq !== openSeq) return;
-      const data = await res.json();
-      if (seq !== openSeq) return;
-      const rows = data.messages || [];
+      const { data } = await api(
+        `/conversation?unit=${encodeURIComponent(unit.id)}&before=${oldestId}&limit=50`,
+        { cache: "no-store", timeout: 12000, retries: 1 },
+      );
+      if (seq !== openSeq || !data || !Array.isArray(data.messages)) return;
+      const rows = data.messages;
       if (rows.length < 50) noOlder = true;
       if (!rows.length) return;
       const h = body.scrollHeight;
@@ -629,7 +677,9 @@ export function initChat({ show, back, openCall, openClass }) {
       oldestId = rows[0].id || oldestId;
       remember(rows);
       body.scrollTop += body.scrollHeight - h;
-    } catch {} finally { olderBuf = null; lastStamp = keepStamp; loadingOlder = false; }
+    } catch (e) {
+      if (e.status !== 401 && unit) setChatState("更早的消息加载失败");
+    } finally { olderBuf = null; lastStamp = keepStamp; loadingOlder = false; }
   }
 
   function teardown() {
@@ -677,6 +727,7 @@ export function initChat({ show, back, openCall, openClass }) {
       await postMessage(u, text, clientId, node);
       window.dispatchEvent(new CustomEvent("fc:sent"));
     } catch (e) {
+      if (e.status === 401) return;
       node.classList.add("msg--fail");
       setChatState(e.message || "发送失败");
     }
@@ -694,10 +745,9 @@ export function initChat({ show, back, openCall, openClass }) {
     if (!stickerPanel.hidden) { closeStickerPanel(); return; }
     try {
       if (!stickerSet) {
-        const res = await fetch("/stickers");
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        stickerSet = Array.isArray(data.stickers) ? data.stickers : [];
+        const { data } = await api("/stickers", { timeout: 10000, retries: 1 });
+        if (!Array.isArray(data?.stickers)) throw new Error("表情数据格式不对");
+        stickerSet = data.stickers;
       }
       if (stickerGrid) {
         stickerGrid.replaceChildren();
@@ -720,7 +770,7 @@ export function initChat({ show, back, openCall, openClass }) {
       stickerBtn?.setAttribute("aria-expanded", "true");
       stickerBtn?.classList.add("is-open");
     } catch (e) {
-      setChatState(e.message || "表情加载失败");
+      if (e.status !== 401) setChatState(e.message || "表情加载失败");
     }
   }
 
@@ -732,22 +782,18 @@ export function initChat({ show, back, openCall, openClass }) {
     const node = addSticker("me", id, Date.now(), { clientId });
     pendingNodes.set(clientId, node);
     try {
-      const res = await fetch("/messages", {
+      const { data } = await api("/messages", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          unit: u.id, sticker: id, client_id: clientId,
-          tz: new Date().getTimezoneOffset(),
-        }),
+        body: { unit: u.id, sticker: id, client_id: clientId, tz: new Date().getTimezoneOffset() },
+        timeout: 15000,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       node.classList.remove("msg--fail");
-      if (data.id) { settle(clientId, data.id); drawnIds.add(data.id); }
-      if (data.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
+      if (data?.id) { settle(clientId, data.id); drawnIds.add(data.id); }
+      if (data?.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
       poll();
       refresh();
     } catch (e) {
+      if (e.status === 401) return;
       node.classList.add("msg--fail");
       setChatState(e.message || "发送失败");
     }
@@ -760,23 +806,18 @@ export function initChat({ show, back, openCall, openClass }) {
   });
 
   async function postMessage(u, text, clientId, node) {
-    const res = await fetch("/messages", {
+    const { data } = await api("/messages", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        unit: u.id, text, client_id: clientId,
-        tz: new Date().getTimezoneOffset(),
-      }),
+      body: { unit: u.id, text, client_id: clientId, tz: new Date().getTimezoneOffset() },
+      timeout: 15000,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     node.classList.remove("msg--fail");
-    if (data.id) {
+    if (data?.id) {
       // 乐观气泡就是这条服务端消息，它已经上屏了：回声别再画一遍。
       settle(clientId, data.id);
       drawnIds.add(data.id);
     }
-    if (data.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
+    if (data?.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
     poll();
     refresh();
   }
@@ -1035,13 +1076,13 @@ export function initChat({ show, back, openCall, openClass }) {
     const text = `${rec.practice ? "Class call" : "Voice call"} · ${fmtDur(rec.dur)}`;
     if (rec.practice) openCall?.(id);
     if (!rec.chatUnit?.startsWith("persona-")) return id;
-    fetch("/transcript", {
+    api("/transcript", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: {
         unit: rec.chatUnit, turns: rec.turns, practice: rec.practice,
         call: { id, text, dur: rec.dur },
-      }),
+      },
+      timeout: 15000,
     }).then(() => { if (!rec.practice) poll(); }).catch(() => {});
     return id;
   }
@@ -1123,29 +1164,16 @@ export function initChat({ show, back, openCall, openClass }) {
     setChatState("连接中…");
     armConnectTimeout(u);
     let token;
-    const grabToken = () => fetch("/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: target, tz: new Date().getTimezoneOffset(), practice }),
-    }).then(async (res) => {
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.token) {
-        const err = new Error(data.error || `HTTP ${res.status}`);
-        err.status = res.status;
-        throw err;
-      }
-      return data.token;
-    });
     try {
-      try {
-        token = await grabToken();
-      } catch (e) {
-        if (e.status === 403) throw e; // 额度撞墙是终态，不白重试
-        setChatState("连接中…（重试）");
-        await new Promise((r) => setTimeout(r, 500));
-        if (seq !== connectSeq || callRec?.chatUnit !== u || mode !== "call") return;
-        token = await grabToken();
-      }
+      const { data } = await api("/token", {
+        method: "POST",
+        body: { unit: target, tz: new Date().getTimezoneOffset(), practice },
+        timeout: 10000,
+        retries: 1,
+        retryDelay: 800,
+      });
+      if (!data?.token) throw new Error("没有拿到语音凭证");
+      token = data.token;
     } catch (e) {
       if (seq !== connectSeq || callRec?.chatUnit !== u) return;
       const why = [e.message, e.name && e.name !== "Error" ? `(${e.name})` : "",
@@ -1362,19 +1390,17 @@ export function initChat({ show, back, openCall, openClass }) {
     setChatState("发送语音中…");
     try {
       const data = await blobToDataURL(blob);
-      const res = await fetch("/voice", {
+      const { data: out } = await api("/voice", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ unit: u.id, client_id: crypto.randomUUID(),
-          mime: blob.type, dur, tz: new Date().getTimezoneOffset(), data }),
+        body: { unit: u.id, client_id: crypto.randomUUID(),
+          mime: blob.type, dur, tz: new Date().getTimezoneOffset(), data },
+        timeout: 30000,
       });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(out.error || `HTTP ${res.status}`);
-      if (out.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
+      if (out?.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
       poll(); refresh();
       window.dispatchEvent(new CustomEvent("fc:sent"));
     } catch (e) {
-      setChatState(e.message || "语音发送失败");
+      if (e.status !== 401) setChatState(e.message || "语音发送失败");
     }
   }
 
@@ -1454,12 +1480,20 @@ export function initChat({ show, back, openCall, openClass }) {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") { stopPoll(); return; }
-    if (unit) { poll(); startPoll(); }
+    if (unit) startPoll();
     refresh();
   });
   window.addEventListener("pageshow", () => {
-    if (unit) { poll(); startPoll(); }
+    if (unit) startPoll();
     refresh();
+  });
+  window.addEventListener("fc:net", (e) => {
+    if (!e.detail?.online) {
+      if (!isBrowserOnline()) stopPoll();
+      return;
+    }
+    refresh();
+    if (unit) startPoll();
   });
 
   return {

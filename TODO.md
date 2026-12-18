@@ -16,8 +16,8 @@
 3. [ ] persona 调度规则、互动状态同步、LLM 消息生成及 Cron 推送
 
 ## 待办（2026-12-16）
-- [ ] Resend 域名验证：在 Resend 后台验证自有域名，然后把 `MAIL_FROM` secret 改为 `noreply@域名`（当前用 onboarding@resend.dev，只能发给注册邮箱）
-- [ ] 用户名账号找回密码：注册时收集邮箱，或限制仅邮箱注册
+- [x] Resend 域名验证：在 Resend 后台验证自有域名，然后把 `MAIL_FROM` secret 改为 `noreply@域名`（当前用 onboarding@resend.dev，只能发给注册邮箱）
+- [x] 用户名账号找回密码：注册时收集邮箱，或限制仅邮箱注册
 - [x] iPadOS 13+ 检测为 iOS（影响安装引导）
 - [x] Auth cookie 在本地 HTTP 可用（Secure 条件化）
 - [x] 重置接口账号存在性枚举防护

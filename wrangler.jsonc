@@ -43,6 +43,11 @@
     "crons": ["*/5 * * * *", "* * * * *"]
   },
 
+  // 自定义域名：chat.riceball.uk。
+  "routes": [
+    { "pattern": "chat.riceball.uk", "custom_domain": true }
+  ],
+
   // 让 .md 进包。它们会以 JS text 模块形式存在，Python 的 open() 读不到，
   // 所以 prompt 实际用的是 worker.py 里内联的那份（tools/gen_prompts.py 生成）。
   "rules": [

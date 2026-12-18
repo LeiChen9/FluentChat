@@ -392,6 +392,34 @@ button {
 .nudge__x::before { transform: translate(-50%, -50%) rotate(45deg); }
 .nudge__x::after { transform: translate(-50%, -50%) rotate(-45deg); }
 
+/* 全局离线提示：固定在安全区下方，跨页面/登录层可见，但不拦截点击 */
+.offline-nudge {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 8px);
+  left: 12px;
+  right: 12px;
+  z-index: 65;
+  margin: 0;
+  justify-content: center;
+  padding: 8px 12px;
+  border: 0.5px solid var(--hairline);
+  background: var(--bg);
+  box-shadow: 0 6px 20px rgba(62, 54, 46, 0.12);
+  pointer-events: none;
+}
+.offline-nudge .nudge__main {
+  flex: 0 1 auto;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  text-align: center;
+  cursor: default;
+}
+.offline-nudge .nudge__main b { font-size: 13px; }
+.offline-nudge .nudge__main i { font-size: 12px; }
+
 .avatar {
   position: relative;
   flex: 0 0 auto;
@@ -2189,6 +2217,12 @@ button.msg--quota {
 .intro__push-app { display: block; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-3); }
 .intro__push b { display: block; margin-top: 4px; font-size: 14px; }
 .intro__push p { margin: 2px 0 0; font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+.intro__guide {
+  width: auto;
+  height: min(46vh, 430px);
+  max-width: min(72vw, 280px);
+  object-fit: contain;
+}
 .intro__talk { display: flex; flex-direction: column; gap: 12px; width: min(330px, 100%); }
 .intro__talk-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
 .intro__talk-row b { display: block; font-size: 16px; }

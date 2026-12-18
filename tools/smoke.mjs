@@ -2,6 +2,9 @@
 // 列表从 /conversations 渲染 → 进聊天拉 /conversation → 发消息 POST /messages
 // → 轮询拿到 AI 消息 → POST /seen → offline 状态不 typing → Fiona's Class。
 // 跑法：node tools/smoke.mjs （最后一行打印 SMOKE PASS 即通过）
+// 未登录启动场景：SMOKE_LOGGED_OUT=1 node tools/smoke.mjs
+const LOGGED_OUT = process.env.SMOKE_LOGGED_OUT === "1";
+let mockAuthed = !LOGGED_OUT;
 const els = new Map();
 function match(el, sel) {
   const want = sel.split(",").map((s) => s.trim().replace(/^\./, ""));
@@ -60,7 +63,7 @@ for (const i of ["chat-list","moment-list","moment-form","moment-input","moment-
   "chat-body","chat-bar","chat-input","chat-send","chat-back","chat-call",
   "call","call-av","call-name","call-state","call-said","call-end",
   "call-back","call-list","call-detail-name","call-detail-meta","call-detail-body",
-  "auth","auth-form","auth-user","auth-pass","auth-err","auth-reg",
+  "auth","auth-form","auth-user","auth-pass","auth-code","auth-primary","auth-err","auth-reg","auth-forgot",
   "view-chats","view-class","view-class-topic","view-calls","view-moments","view-me","view-chat","view-call",
   "class-body","class-back","class-topic-body","class-topic-back","class-topic-call","class-topic-kicker",
   "push-enable","push-note","push-err","profile-err","me-avatar",
@@ -90,7 +93,9 @@ class AC {
   createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
   createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
 }
-globalThis.window = { AudioContext: AC, addEventListener() {} };
+globalThis.window = { AudioContext: AC, addEventListener() {}, dispatchEvent() {} };
+let reloads = 0;
+globalThis.location = { search: "", reload() { reloads += 1; } };
 globalThis.Audio = class { constructor() { this.currentTime = 0; } play() { return Promise.resolve(); } pause() {} };
 let lastWs = null;
 globalThis.WebSocket = class {
@@ -106,6 +111,7 @@ globalThis.confirm = () => true;
 const now = Date.now();
 const userPosts = [];
 let leoStatus = "active";
+let force401 = false;
 let cursor = 3;
 const calls = [];
 let replySent = false;
@@ -117,8 +123,9 @@ const initial = [
   { id: 2, role: "ai", kind: "text", text: "Hi Rice", t: now - 4000, hidden: 0, client_id: null },
   { id: 3, role: "ai", kind: "image", text: "test_asset", t: now - 3000, hidden: 0, client_id: null },
 ];
-const json = (obj) => ({ ok: true, status: 200, json: async () => obj });
-const text = (s) => ({ ok: true, status: 200, text: async () => s });
+const json = (obj) => ({ ok: true, status: 200, text: async () => JSON.stringify(obj), json: async () => obj });
+const jsonStatus = (obj, status) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(obj), json: async () => obj });
+const text = (s) => ({ ok: true, status: 200, text: async () => s, json: async () => JSON.parse(s) });
 
 globalThis.fetch = async (url, opts) => {
   const u = String(url);
@@ -129,7 +136,8 @@ globalThis.fetch = async (url, opts) => {
                base: [10, 60], burst: [0.6, 2], glow: 10, hours: Array(24).fill("active") })
       : text("[]");
   }
-  if (u === "/me" || u === "/profile") return json({ user: "riceball" });
+  if (u === "/me") return json(mockAuthed ? { user: "riceball" } : { user: null });
+  if (u === "/profile") return json({ user: "riceball" });
   if (u === "/ping" || u === "/away" || u === "/seen" || u === "/transcript" || u === "/prefs") return json({ ok: true });
   if (u === "/moments" && (opts?.method || "GET") === "POST") {
     const body = JSON.parse(opts.body);
@@ -156,6 +164,7 @@ globalThis.fetch = async (url, opts) => {
       parent_id: null, created_at: now } });
   }
   if (u === "/conversations") {
+    if (!mockAuthed) return jsonStatus({ error: "请先登录" }, 401);
     return json({ conversations: [
       { unit: "persona-leo", status: leoStatus, wake_at: 0, unread: 0, last: initial[1], typing: false },
       { unit: "persona-chole", status: "active", wake_at: 0, unread: 1, last: initial[1], typing: false },
@@ -164,6 +173,7 @@ globalThis.fetch = async (url, opts) => {
     ] });
   }
   if (u.startsWith("/conversation?")) {
+    if (force401) return jsonStatus({ error: "请先登录" }, 401);
     const q = new URL("http://x" + u).searchParams;
     const unit = q.get("unit");
     if (unit !== "persona-leo") return json({ unit, status: "active", typing: false, wake_at: 0, reply_due_at: null, cursor: 0, seen: 0, messages: [] });
@@ -186,6 +196,11 @@ globalThis.fetch = async (url, opts) => {
     return json({ id: 100, t: now, status: leoStatus, wake_at: 0, reply_due_at: now + 4000 });
   }
   if (u === "/token") return json({ token: "tok", model: "m" });
+  if (u === "/login" || u === "/register") {
+    const body = JSON.parse(opts.body);
+    mockAuthed = true;
+    return json({ user: body.username });
+  }
   if (u === "/practice/plan") return json({
     intro: "I'm an English teacher. Pick a topic and we'll talk for five minutes.",
     units: [
@@ -229,9 +244,22 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+if (LOGGED_OUT) store.set("fluentchat:intro:v1", "1");
 
 await import(new URL("../site/js/app.js", import.meta.url).href);
 await tick(30);
+if (LOGGED_OUT) {
+  if (els.get("auth").hidden) throw new Error("logged-out boot did not show login");
+  if (reloads !== 0) throw new Error(`logged-out boot reloaded ${reloads} times`);
+  els.get("auth-user").value = "riceball";
+  els.get("auth-pass").value = "secret";
+  els.get("auth-form").fire("submit");
+  await tick(80);
+  if (!els.get("auth").hidden) throw new Error("logged-out login did not enter app");
+  console.log("✓ 未登录启动停在登录层，登录后进入，没有 reload");
+  console.log("SMOKE PASS");
+  process.exit(0);
+}
 const chatList = els.get("chat-list");
 if (chatList.children.length !== 5) throw new Error(`chat rows: ${chatList.children.length}`);
 const classRow = chatList.children.find((li) => String(li.children[0]?.className).includes("row--class"));
@@ -398,5 +426,18 @@ if (els.get("view-chat").hidden) throw new Error("normal call left chat");
 const voiceTranscript = calls.find((c) => c.url === "/transcript" && !c.body?.practice);
 if (!voiceTranscript) throw new Error("normal transcript missing");
 console.log("✓ 普通语音通话仍留在聊天页，转写不标 practice");
+
+force401 = true;
+await tick(1700);
+if (els.get("auth").hidden) throw new Error("session expiry did not show login in place");
+if (reloads !== 0) throw new Error(`session expiry reloaded ${reloads} times`);
+force401 = false;
+els.get("auth-user").value = "riceball";
+els.get("auth-pass").value = "secret";
+els.get("auth-form").fire("submit");
+await tick(80);
+if (!els.get("auth").hidden) throw new Error("login did not dismiss auth");
+console.log("✓ 会话过期原地重登，没有整页 reload");
+
 console.log("SMOKE PASS");
 process.exit(0);

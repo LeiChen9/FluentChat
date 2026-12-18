@@ -27,8 +27,8 @@ const SLIDES = [
 
 const installSlide = (zh, art) => ({ en: "Put Leo on your Home Screen.", zh, art });
 const INSTALL = installSlide(
-  "点「分享」→「添加到主屏幕」→ 从图标打开。通知只有在主屏里才有。",
-  `<div class="intro__push"><span class="intro__push-app">Safari</span><b>分享 → 添加到主屏幕</b><p>Leo 的锁屏消息需要主屏 web app。</p></div>`);
+  "从主屏幕图标打开，Leo 的通知才找得到你。",
+  `<img class="intro__guide" src="assets/install-guide.png" alt="在 Safari 点分享按钮，再选择添加到主屏幕">`);
 const ANDROID_INSTALL = installSlide(
   "装成 App，Leo 的通知才收得到。",
   `<div class="intro__push" data-install role="button" tabindex="0"><span class="intro__push-app">FluentChat</span><b>安装到主屏幕</b><p>点这里，几秒钟装好。</p></div>`);

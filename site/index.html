@@ -10,7 +10,7 @@
 <title>FluentChat</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="assets/FluentChat.png">
-<link rel="stylesheet" href="css/app.css?v=20261217-13">
+<link rel="stylesheet" href="css/app.css?v=20261218-02">
 </head>
 <body>
 <div class="app">
@@ -22,9 +22,6 @@
       <header class="page-head">
         <h1 class="page-title">聊天</h1>
       </header>
-      <div class="nudge" id="offline-nudge" hidden>
-        <div class="nudge__main"><b>当前离线</b><i>连上网络后会自动恢复，先前的聊天仍可查看。</i></div>
-      </div>
       <div class="nudge" id="nudge" hidden>
         <button class="nudge__main" id="nudge-enable" type="button">
           <b>开启通知</b><i>不在时 Leo 才能找到你。</i>
@@ -389,6 +386,10 @@
   </nav>
 
 </div>
-<script type="module" src="js/app.js?v=20261217-13"></script>
+<!-- 全局网络状态提示：任何页面/覆盖层都能看到，不占正文布局 -->
+<div class="nudge offline-nudge" id="offline-nudge" role="status" aria-live="polite" hidden>
+  <div class="nudge__main"><b>当前离线</b><i>连上网络后会自动恢复，先前的聊天仍可查看。</i></div>
+</div>
+<script type="module" src="js/app.js?v=20261218-04"></script>
 </body>
 </html>

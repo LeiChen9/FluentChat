@@ -1,5 +1,6 @@
 // Fiona's Class：读 /practice/plan，把 12 个 Unit 当作她课堂里的主题。
 import { el } from "./dom.js?v=1";
+import { api } from "./net.js?v=2";
 
 const CHAPTERS = {
   survival: { label: "从这里开始", level: "A2" },
@@ -21,13 +22,14 @@ export function initClass({ back, backTopic, showTopic, call }) {
 
   async function refresh() {
     try {
-      const res = await fetch("/practice/plan");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      const { data } = await api("/practice/plan", { timeout: 12000, retries: 1 });
+      if (!data || typeof data !== "object") throw new Error("课堂数据格式不对");
       render(data);
     } catch (e) {
+      if (e.status === 401) return;
+      if (body.children.length) return; // 失败保留已经画好的课程内容，下次再刷新
       body.replaceChildren();
-      body.append(el("p", "class-empty", `课堂加载失败：${e.message}`));
+      body.append(el("p", "class-empty", `课堂加载失败：${e.message || "网络不可用"}`));
     }
   }
 

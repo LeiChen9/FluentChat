@@ -1,7 +1,8 @@
 // 朋友圈：global canon + 当前用户 overlay；文字、点赞、评论都在这里。
 import { el } from "./dom.js?v=1";
-import { loadContacts } from "./personas.js?v=20261114-5";
+import { loadContacts } from "./personas.js?v=20261218-01";
 import { fmtRowTime } from "./time.js?v=1";
+import { api, isBrowserOnline } from "./net.js?v=2";
 
 const DEFAULT_AVATAR = "assets/npc-cat.webp";
 
@@ -17,6 +18,8 @@ export function initMoments() {
   let peoplePromise = null;
   let viewer = { name: "You", avatar: DEFAULT_AVATAR };
   let loading = false;
+  let failures = 0;
+  let pollTimer = 0;
   let lastPublished = 0;
   let lightbox = null;
   let lbImages = [];
@@ -71,15 +74,15 @@ export function initMoments() {
 
   async function refresh() {
     if (!list || loading) return;
+    if (!isBrowserOnline()) return;
     loading = true;
     try {
-      const [res, people] = await Promise.all([
-        fetch("/moments", { cache: "no-store" }),
+      const [{ data }, people] = await Promise.all([
+        api("/moments", { cache: "no-store", timeout: 12000, retries: 1 }),
         (peoplePromise ??= loadContacts()).catch(() => []),
       ]);
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 401) { window.dispatchEvent(new CustomEvent("fc:unauth")); return; }
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      if (!data || !Array.isArray(data.moments)) throw new Error("动态数据格式不对");
+      failures = 0;
       if (data.viewer) {
         viewer = { ...data.viewer, avatar: data.viewer.avatar || DEFAULT_AVATAR };
         renderCover();
@@ -93,7 +96,7 @@ export function initMoments() {
       }
       list.replaceChildren();
       const byUnit = new Map((people || []).map((p) => [p.id, p]));
-      const rows = Array.isArray(data.moments) ? data.moments : [];
+      const rows = data.moments;
       if (!rows.length) {
         list.append(el("p", "moment-empty", "今天很安静。"));
         moreBtn.hidden = true;
@@ -109,8 +112,12 @@ export function initMoments() {
       lastPublished = rows[rows.length - 1].published_at || 0;
       moreBtn.hidden = rows.length < 20;
       if (!moreBtn.parentElement) list.parentNode?.insertBefore?.(moreBtn, list.nextSibling);
-    } catch {
-      list.replaceChildren(el("p", "moment-empty", "加载失败，稍后再试。"));
+    } catch (e) {
+      if (e.status === 401) return;
+      failures += 1;
+      if (!list.children.length) {
+        list.replaceChildren(el("p", "moment-empty", "加载失败，稍后再试。"));
+      }
     } finally {
       loading = false;
     }
@@ -141,17 +148,18 @@ export function initMoments() {
     moreBtn.disabled = true;
     moreBtn.textContent = "加载中…";
     try {
-      const res = await fetch(`/moments?before=${lastPublished}&limit=20`, { cache: "no-store" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      const rows = Array.isArray(data.moments) ? data.moments : [];
+      const { data } = await api(`/moments?before=${lastPublished}&limit=20`, {
+        cache: "no-store", timeout: 12000, retries: 1,
+      });
+      if (!data || !Array.isArray(data.moments)) throw new Error("动态数据格式不对");
+      const rows = data.moments;
       const people = await (peoplePromise ??= loadContacts()).catch(() => []);
       const byUnit = new Map((people || []).map((p) => [p.id, p]));
       for (const m of rows) list.append(card(m, byUnit));
       if (rows.length) lastPublished = rows[rows.length - 1].published_at || lastPublished;
       moreBtn.hidden = rows.length < 20;
     } catch (e) {
-      notify(e.message || "加载失败");
+      if (e.status !== 401) notify(e.message || "加载失败");
     } finally {
       loading = false;
       moreBtn.disabled = false;
@@ -206,7 +214,7 @@ export function initMoments() {
         await sendJson(`/moments/${encodeURIComponent(m.id)}/like`, {});
         await refresh();
       } catch (e) {
-        notify(e.message || "点赞失败");
+        if (e.status !== 401) notify(e.message || "点赞失败");
       } finally { like.disabled = false; }
     });
 
@@ -253,7 +261,7 @@ export function initMoments() {
         await refresh();
       } catch (e) {
         replySend.disabled = false;
-        notify(e.message || "评论失败");
+        if (e.status !== 401) notify(e.message || "评论失败");
       }
     });
     toggle.addEventListener("click", () => {
@@ -272,14 +280,7 @@ export function initMoments() {
   }
 
   async function sendJson(url, payload) {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (res.status === 401) window.dispatchEvent(new CustomEvent("fc:unauth"));
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    const { data } = await api(url, { method: "POST", body: payload, timeout: 15000 });
     return data;
   }
 
@@ -296,16 +297,27 @@ export function initMoments() {
       await refresh();
     } catch (e) {
       send.disabled = false;
-      notify(e.message || "发布失败");
+      if (e.status !== 401) notify(e.message || "发布失败");
     }
   });
 
-  setInterval(() => {
+  function schedulePoll(delay = 20000) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(async () => {
+      const view = document.getElementById("view-moments");
+      const active = document.visibilityState === "visible" && view && !view.hidden;
+      const editing = (form && !form.hidden) || document.activeElement?.closest?.(".moment__reply");
+      const offline = !isBrowserOnline();
+      if (active && !editing && !offline && !loading) await refresh();
+      schedulePoll(failures ? Math.min(120000, 20000 * 2 ** Math.min(failures - 1, 3)) : 20000);
+    }, delay);
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
     const view = document.getElementById("view-moments");
-    if (document.visibilityState !== "visible" || !view || view.hidden) return;
-    if ((form && !form.hidden) || document.activeElement?.closest?.(".moment__reply")) return;
-    refresh();
-  }, 20000);
+    if (view && !view.hidden) refresh();
+  });
+  schedulePoll();
 
   return { refresh };
 }

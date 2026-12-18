@@ -22,7 +22,7 @@ Me 页从骨架做到真数据：
 - `recent()` 只取 `text/transcript`，`tail()` 取全部 kind；客户端渲染时跳过 `hidden`（live.js:240）。
 - 月界用 `prefs.tz_offset`（JS `getTimezoneOffset` 语义，UTC+8 = -480），只在 `/token` 时更新。
 - 迁移前（≤2026-11-25）的历史通话 `dur=0`，统计会偏低。
-- 沙箱直连 `*.workers.dev` 会被连接重置，别用 curl 验线上；部署只能用下面的 npx 缓存 wrangler。
+- 线上地址 `https://chat.riceball.uk`（custom domain，workers.dev 已关）；沙箱直连该域名会连接重置，别用 curl 直连验证，走代理；部署只能用下面的 npx 缓存 wrangler。
 
 ## 未完成（按优先级）
 

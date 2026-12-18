@@ -1,6 +1,7 @@
 // 通话记录与点评：本机账本 + Calls 列表 + 通话详情。
 // live.js 挂断后调 saveCall() 落一条并异步要一份点评；云端不掺和（v1 决定）。
 // 点评由 /call-review 一次生成：逐句 better/note + overall + good/improve/focus。
+import { api } from "./net.js?v=2";
 
 const KEY = "fluentchat:calls:v2:", LEGACY = "fluentchat:calls:v1";
 const MAX = 100;
@@ -80,20 +81,17 @@ async function runReview(rec) {
   state.set(rec.id, "loading");
   ui?.changed();
   try {
-    const res = await fetch("/call-review", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ unit: rec.unit, turns, call_id: rec.id }),
+    const { data } = await api("/call-review", {
+      method: "POST", body: { unit: rec.unit, turns, call_id: rec.id }, timeout: 60000,
     });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data || typeof data !== "object" || !data.overall) {
-      throw new Error(data.error || `HTTP ${res.status}`);
+    if (!data || typeof data !== "object" || !data.overall) {
+      throw new Error("点评结果为空");
     }
     rec.review = data;
     state.delete(rec.id);
     persistOne(rec);
   } catch (e) {
-    console.warn("call review:", e);
+    console.warn("call review:", e.message || e);
     state.set(rec.id, "error");
   }
   ui?.changed();
@@ -102,8 +100,8 @@ async function runReview(rec) {
 // 跨设备合并：服务端 kind='call' + rev: 点评（GET /calls），本地缺的补建。
 async function syncServer() {
   try {
-    const d = await (await fetch("/calls")).json();
-    if (!Array.isArray(d.calls)) return;
+    const { data: d } = await api("/calls", { timeout: 12000, retries: 1 });
+    if (!Array.isArray(d?.calls)) return;
     const arr = load();
     let dirty = false;
     for (const s of d.calls) {
@@ -122,8 +120,10 @@ async function syncServer() {
 }
 
 async function loadTurns(rec) {
-  const d = await fetch(`/call-turns?id=${encodeURIComponent(rec.id)}`).then((r) => r.json()).catch(() => ({}));
-  if (Array.isArray(d.turns) && d.turns.length) { rec.turns = d.turns; persistOne(rec); }
+  const { data: d } = await api(`/call-turns?id=${encodeURIComponent(rec.id)}`, {
+    timeout: 12000, retries: 1,
+  }).catch(() => ({ data: {} }));
+  if (Array.isArray(d?.turns) && d.turns.length) { rec.turns = d.turns; persistOne(rec); }
 }
 
 export function initCalls({ show, back }) {

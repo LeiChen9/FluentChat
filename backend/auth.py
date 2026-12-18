@@ -25,6 +25,7 @@ USERS_KEY = "users.json"
 COOKIE = "fluentchat_user_v1"
 CODE_TTL_MS = 600_000
 CODE_TRIES = 5
+CODE_COOLDOWN_MS = 60_000
 MIN_PASSWORD = 6
 
 # R2 key 是路径，斜杠会把命名空间劈开；留白/怪字符会让 cookie 和 key 都难用。
@@ -103,6 +104,8 @@ async def register(body: dict) -> Response:
     name = norm_id(body.get("username") or body.get("email"))
     password = body.get("password") or ""
     _check_id(name)
+    if "@" not in name:
+        raise Bad("请用邮箱注册")
     if len(password) < MIN_PASSWORD:
         raise Bad(f"密码至少 {MIN_PASSWORD} 位")
     users = await load_users()
@@ -134,10 +137,19 @@ async def recover(body: dict) -> Response:
     name = norm_id(body.get("username") or body.get("email"))
     users = await load_users()
     if "@" in name and name in users:
+        now = int(time.time() * 1000)
+        key = f"codes/{name}.json"
+        prev = await _env.DATA.get(key)
+        try:
+            sent_at = int(json.loads(await prev.text()).get("sent_at") or 0) if prev else 0
+        except Exception:
+            sent_at = 0
+        if now - sent_at < CODE_COOLDOWN_MS:
+            return Response.json({"ok": True})
         code = f"{secrets.randbelow(1_000_000):06d}"
         rec = {"hash": _code_hash(name, code),
-               "exp": int(time.time() * 1000) + CODE_TTL_MS, "tries": 0}
-        await _env.DATA.put(f"codes/{name}.json", json.dumps(rec))
+               "exp": now + CODE_TTL_MS, "tries": 0, "sent_at": now}
+        await _env.DATA.put(key, json.dumps(rec))
         sent = await mail.send_code(_env, name, code)
         if not sent:
             return Response.json({"ok": False, "error": "验证码发送失败，请稍后重试"}, status=502)
