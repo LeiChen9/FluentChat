@@ -5,23 +5,15 @@
 
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { saveCall, fmtDur } from "./calls.js?v=20261210-07";
+import { fmtRowTime } from "./time.js?v=1";
 
 const WS_BASE =
   "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage." +
   "v1beta.GenerativeService.BidiGenerateContentConstrained";
 
+const STICKER_VER = "2";
 const MIC_RATE = 16000;
 const OUT_RATE = 24000;
-
-export function fmtRowTime(ts) {
-  const d = new Date(ts), now = new Date();
-  const gap = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
-  if (gap === 0) return `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
-  if (gap === 1) return "昨天";
-  if (gap > 0 && gap < 7) return `周${"日一二三四五六"[d.getDay()]}`;
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
-}
 
 const STATUS_LABEL = { active: "在线", away: "离开", busy: "忙碌", offline: "离线" };
 const callName = (t) => String(t || "")
@@ -40,6 +32,9 @@ export function initChat({ show, back, openCall, openClass }) {
   const backBtn = document.getElementById("chat-back");
   const callBtn = document.getElementById("chat-call");
   const voiceBtn = document.getElementById("chat-voice");
+  const stickerBtn = document.getElementById("chat-sticker");
+  const stickerPanel = document.getElementById("sticker-panel");
+  const stickerGrid = document.getElementById("sticker-grid");
   const holdBtn = document.getElementById("chat-hold");
   const recOverlay = document.getElementById("rec");
   const recTimeEl = document.getElementById("rec-time");
@@ -54,12 +49,13 @@ export function initChat({ show, back, openCall, openClass }) {
   const callNameEl = document.getElementById("call-name");
   const callState = document.getElementById("call-state");
   const callSaid = document.getElementById("call-said");
+  const callTimerEl = document.getElementById("call-timer");
+  const muteBtn = document.getElementById("call-mute");
   const callEnd = document.getElementById("call-end");
 
   let ws = null;
   let connectSeq = 0;
   let unit = null;
-  let ready = false;
   let mode = "text";
   let voiceMode = false;
   let micGranted = false;
@@ -68,6 +64,7 @@ export function initChat({ show, back, openCall, openClass }) {
   const tryResumeAudio = () => { if (audioCtx?.state === "suspended") audioCtx.resume().catch(() => {}); };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") tryResumeAudio(); });
   document.addEventListener("pointerdown", tryResumeAudio, { passive: true });
+  let stickerSet = null;
   let micStream = null;
   let micSrc = null;
   let micProc = null;
@@ -131,6 +128,7 @@ export function initChat({ show, back, openCall, openClass }) {
 
   async function refresh() {
     const res = await fetch("/conversations");
+    if (res.status === 401) { window.dispatchEvent(new CustomEvent("fc:unauth")); return; }
     if (!res.ok) return;
     const data = await res.json();
     let total = 0;
@@ -142,7 +140,9 @@ export function initChat({ show, back, openCall, openClass }) {
       const last = c.last;
       if (last) {
         const who = last.role === "me" ? "你：" : "";
-        const shown = last.kind === "call" ? callName(last.text) : last.text;
+        const shown = last.kind === "call" ? callName(last.text)
+          : last.kind === "image" ? "[图片]"
+          : last.kind === "sticker" ? "[表情]" : last.text;
         row.preview.textContent = last.kind === "voice" ? `${who}语音消息` : clip(who + shown);
         row.time.textContent = fmtRowTime(last.t);
         row.at = last.t;
@@ -229,7 +229,8 @@ export function initChat({ show, back, openCall, openClass }) {
     stateDot.hidden = !st;
   }
   function setCallState(text) { callState.textContent = text; }
-  function setReady(on) { ready = on; callBtn.disabled = on; }
+  // 电话键只在「有会话且不在通话中」时可点；通话结束必须恢复，别靠一次性的 ready。
+  function syncCallBtn() { callBtn.disabled = !unit || mode !== "text"; }
   function showStatus() {
     if (unit && !typingEl) {
       const st = statusMap.get(unit.id);
@@ -355,6 +356,21 @@ export function initChat({ show, back, openCall, openClass }) {
     return mount(node);
   }
 
+  function addSticker(who, id, t, opts = {}) {
+    if (t === undefined) t = Date.now();
+    maybeStamp(t);
+    const node = document.createElement("div");
+    node.className = `msg msg--${who} msg--sticker`;
+    const img = document.createElement("img");
+    img.src = `/media/sticker_${encodeURIComponent(id)}?v=${STICKER_VER}`;
+    img.alt = id;
+    img.loading = "lazy";
+    node.append(img);
+    if (opts.id) node.dataset.id = opts.id;
+    if (opts.clientId) node.dataset.clientId = opts.clientId;
+    return mount(node);
+  }
+
   function addVoice(m) {
     maybeStamp(m.t);
     const node = document.createElement("div");
@@ -369,6 +385,20 @@ export function initChat({ show, back, openCall, openClass }) {
     const textEl = node.querySelector(".voice__text");
     textEl.textContent = m.text || "没听清这条语音";
     bindVoice(node, m);
+    return mount(node);
+  }
+
+  function addImage(m) {
+    maybeStamp(m.t);
+    const node = document.createElement("div");
+    node.className = `msg msg--${m.role === "me" ? "me" : "ai"} msg--image`;
+    const img = document.createElement("img");
+    img.src = `/media/${encodeURIComponent(m.text)}`;
+    img.alt = "";
+    img.loading = "lazy";
+    img.addEventListener("error", () => node.classList.add("is-broken"));
+    node.append(img);
+    if (m.id) node.dataset.id = m.id;
     return mount(node);
   }
 
@@ -433,6 +463,12 @@ export function initChat({ show, back, openCall, openClass }) {
     if (m.kind === "call") { addCallLine({ id: m.client_id, text: m.text }); return; }
     if (m.kind === "review") { addReviewCard(m.text); return; }
     if (m.kind === "voice") { addVoice(m); return; }
+    if (m.kind === "image") { addImage(m); return; }
+    if (m.kind === "sticker") {
+      if (m.client_id && pendingNodes.has(m.client_id)) { settle(m.client_id, m.id); return; }
+      addSticker(m.role === "me" ? "me" : "ai", m.text, m.t, { id: m.id });
+      return;
+    }
     if (m.client_id && pendingNodes.has(m.client_id)) { settle(m.client_id, m.id); return; }
     addBubble(m.role === "me" ? "me" : "ai", m.text, m.t, { id: m.id });
   }
@@ -481,7 +517,9 @@ export function initChat({ show, back, openCall, openClass }) {
     pollBusy = true;
     try {
       const res = await fetch(`/conversation?unit=${encodeURIComponent(u.id)}&after=${lastId}`);
-      if (!res.ok || seq !== openSeq) return;
+      if (res.status === 401) { window.dispatchEvent(new CustomEvent("fc:unauth")); return; }
+      if (!res.ok) { if (seq === openSeq) setChatState("同步失败，重试中…"); return; }
+      if (seq !== openSeq) return;
       const data = await res.json();
       if (seq !== openSeq) return;
       if (data.messages?.length) {
@@ -495,8 +533,9 @@ export function initChat({ show, back, openCall, openClass }) {
       }
       updateHeader(data);
       if (data.messages?.length) seen(lastId);
-    } catch {}
-    finally { pollBusy = false; }
+    } catch {
+      if (seq === openSeq && unit) setChatState("连接中断，重试中…");
+    } finally { pollBusy = false; }
   }
 
   // ── 打开 / 关闭 ──────────────────────────────────────────────────────
@@ -505,6 +544,10 @@ export function initChat({ show, back, openCall, openClass }) {
   async function openChat(u, opts = {}) {
     if (unit === u) { show?.(); if (opts.networkFirst) poll(); return; }
     teardown();
+    if (voiceMode) setVoiceMode(false); // 草稿与语音模式跟着会话走，别串到下一个人
+    input.value = "";
+    fitInput();
+    sendBtn.disabled = true;
     const seq = ++openSeq;
     unit = u;
     lastId = 0;
@@ -523,7 +566,7 @@ export function initChat({ show, back, openCall, openClass }) {
     callSaid.textContent = "";
     const st0 = opts.networkFirst ? "" : statusMap.get(u.id);
     setChatState(opts.networkFirst ? "…" : (st0 ? STATUS_LABEL[st0] : "…"), st0);
-    setReady(false);
+    syncCallBtn();
 
     if (unitCache.length) {
       for (const m of unitCache) render(m);
@@ -598,6 +641,7 @@ export function initChat({ show, back, openCall, openClass }) {
     stopMic();
     stopPlayback();
     stopRingback();
+    clearConnectTimeout();
     callBox.hidden = true;
     callSaid.textContent = "";
     if (ws) { try { ws.close(); } catch {} }
@@ -605,6 +649,7 @@ export function initChat({ show, back, openCall, openClass }) {
     playHead = 0;
     unit = null;
     mode = "text";
+    closeStickerPanel();
     pendingAi = "";
     pendingMe = "";
     hideTyping();
@@ -618,7 +663,7 @@ export function initChat({ show, back, openCall, openClass }) {
     callBox.hidden = true;
     callSaid.textContent = "";
     for (const n of body.querySelectorAll(".msg, .review")) n.remove();
-    setReady(false);
+    syncCallBtn();
   }
 
   // ── 发送 ─────────────────────────────────────────────────────────────
@@ -636,6 +681,83 @@ export function initChat({ show, back, openCall, openClass }) {
       setChatState(e.message || "发送失败");
     }
   }
+
+  function closeStickerPanel() {
+    if (!stickerPanel) return;
+    stickerPanel.hidden = true;
+    stickerBtn?.setAttribute("aria-expanded", "false");
+    stickerBtn?.classList.remove("is-open");
+  }
+
+  async function toggleStickerPanel() {
+    if (!stickerPanel) return;
+    if (!stickerPanel.hidden) { closeStickerPanel(); return; }
+    try {
+      if (!stickerSet) {
+        const res = await fetch("/stickers");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        stickerSet = Array.isArray(data.stickers) ? data.stickers : [];
+      }
+      if (stickerGrid) {
+        stickerGrid.replaceChildren();
+        for (const s of stickerSet) {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "sticker-btn";
+          b.setAttribute("aria-label", s.text);
+          const img = document.createElement("img");
+          img.src = `/media/sticker_${encodeURIComponent(s.id)}?v=${STICKER_VER}`;
+          img.alt = s.text;
+          img.loading = "lazy";
+          img.decoding = "async";
+          b.append(img);
+          b.addEventListener("click", () => sendSticker(s.id));
+          stickerGrid.append(b);
+        }
+      }
+      stickerPanel.hidden = false;
+      stickerBtn?.setAttribute("aria-expanded", "true");
+      stickerBtn?.classList.add("is-open");
+    } catch (e) {
+      setChatState(e.message || "表情加载失败");
+    }
+  }
+
+  async function sendSticker(id) {
+    const u = unit;
+    if (!u) return;
+    closeStickerPanel();
+    const clientId = crypto.randomUUID();
+    const node = addSticker("me", id, Date.now(), { clientId });
+    pendingNodes.set(clientId, node);
+    try {
+      const res = await fetch("/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          unit: u.id, sticker: id, client_id: clientId,
+          tz: new Date().getTimezoneOffset(),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      node.classList.remove("msg--fail");
+      if (data.id) { settle(clientId, data.id); drawnIds.add(data.id); }
+      if (data.status === "offline") setChatState(STATUS_LABEL.offline, "offline");
+      poll();
+      refresh();
+    } catch (e) {
+      node.classList.add("msg--fail");
+      setChatState(e.message || "发送失败");
+    }
+  }
+
+  stickerBtn?.addEventListener("click", toggleStickerPanel);
+  input?.addEventListener("focus", closeStickerPanel);
+  body?.addEventListener("click", () => {
+    if (stickerPanel && !stickerPanel.hidden) closeStickerPanel();
+  });
 
   async function postMessage(u, text, clientId, node) {
     const res = await fetch("/messages", {
@@ -688,7 +810,7 @@ export function initChat({ show, back, openCall, openClass }) {
   function playAudioBase64(b64) {
     if (!b64) return;
     stopRingback();
-    if (mode === "call") setCallState("通话中");
+    if (mode === "call") setCallState(micFailed ? "通话中 · 对方听不到你" : "通话中");
     try {
       const ctx = ensureAudio();
       const bin = atob(b64);
@@ -777,7 +899,8 @@ export function initChat({ show, back, openCall, openClass }) {
       micReady = true;
     } catch (err) {
       console.warn("麦克风无法打开:", err);
-      callSaid.textContent = `麦克风不可用：${err.message}`;
+      micFailed = true;
+      callSaid.textContent = `麦克风不可用，对方听不到你：${err.message}`;
     }
   }
 
@@ -792,8 +915,19 @@ export function initChat({ show, back, openCall, openClass }) {
   }
 
   function enableMic() {
-    if (micReady) { micActive = true; return; }
-    startMic().then(() => { if (micReady) micActive = true; });
+    if (micReady) { micActive = !micMuted; return; }
+    startMic().then(() => { if (micReady) micActive = !micMuted; });
+  }
+
+  let micMuted = false;
+  function setMute(on) {
+    micMuted = on;
+    if (micStream) for (const t of micStream.getAudioTracks()) t.enabled = !on;
+    micActive = micReady && !on;
+    if (muteBtn) {
+      muteBtn.setAttribute("aria-pressed", String(on));
+      muteBtn.textContent = on ? "取消静音" : "静音";
+    }
   }
 
   function openClassCall(u, unitId) {
@@ -802,7 +936,16 @@ export function initChat({ show, back, openCall, openClass }) {
 
   // ── 通话 ─────────────────────────────────────────────────────────────
   let callRec = null;
+  let connectTimer = 0;
+  let micFailed = false;
   let ringback = null;
+  // 通话计时：只在这条 interval 里更新，接通才显示，挂断自然隐藏。
+  setInterval(() => {
+    if (!callTimerEl) return;
+    const on = mode === "call" && callRec?.connected;
+    callTimerEl.hidden = !on;
+    if (on) callTimerEl.textContent = fmtDur(Date.now() - (callRec.connectedAt || callRec.start));
+  }, 1000);
   let ringbackUrl = null;
   setTimeout(() => {
     fetch("assets/DialMusic.m4a")
@@ -825,6 +968,17 @@ export function initChat({ show, back, openCall, openClass }) {
     ringback = null;
   }
 
+  // 接通超时兜底：不设的话连不上时铃声永远循环，用户只能杀 App。
+  function armConnectTimeout(chatUnit) {
+    clearConnectTimeout();
+    connectTimer = setTimeout(() => {
+      connectTimer = 0;
+      if (!callRec || callRec.chatUnit !== chatUnit || callRec.connected) return;
+      abortCall(chatUnit, "无法接通，请稍后重试");
+    }, 20000);
+  }
+  function clearConnectTimeout() { if (connectTimer) clearTimeout(connectTimer); connectTimer = 0; }
+
   function startCall(classUnit = null, person = null) {
     const who = person || unit;
     if (!who || mode !== "text" || ws) return;
@@ -832,6 +986,7 @@ export function initChat({ show, back, openCall, openClass }) {
     ensureAudio();
     startRingback();
     mode = "call";
+    syncCallBtn();
     callRec = {
       id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       unit: classUnit || who.id,
@@ -849,6 +1004,8 @@ export function initChat({ show, back, openCall, openClass }) {
     callAv.style.removeProperty("--av");
     callNameEl.textContent = classUnit ? `${who.name} · Class` : who.name;
     callSaid.textContent = "";
+    micFailed = false;
+    setMute(false);
     setCallState("连接中…");
     enableMic();
     connect();
@@ -862,6 +1019,8 @@ export function initChat({ show, back, openCall, openClass }) {
     callBox.hidden = true;
     callSaid.textContent = "";
     mode = "text";
+    clearConnectTimeout();
+    syncCallBtn();
     finalizeCall();
     showStatus();
     if (ws) { try { ws.close(); } catch {} }
@@ -936,7 +1095,9 @@ export function initChat({ show, back, openCall, openClass }) {
     stopMic();
     stopPlayback();
     stopRingback();
+    clearConnectTimeout();
     mode = "text";
+    syncCallBtn();
     flushPending();
     finalizeCall();
     if (practice && !connected) {
@@ -960,6 +1121,7 @@ export function initChat({ show, back, openCall, openClass }) {
     const practice = callRec.practice;
     const target = callRec.unit;
     setChatState("连接中…");
+    armConnectTimeout(u);
     let token;
     const grabToken = () => fetch("/token", {
       method: "POST",
@@ -1013,6 +1175,14 @@ export function initChat({ show, back, openCall, openClass }) {
 
   function onClose(u) {
     const active = !!callRec && u === callRec.chatUnit;
+    // 接通前被断开：自动重拨一次再放弃（接通后断线不假装能恢复上下文）。
+    if (active && mode === "call" && !callRec.connected && !callRec.retried) {
+      callRec.retried = true;
+      ws = null;
+      setCallState("重新连接中…");
+      connect();
+      return;
+    }
     const practice = active && callRec.practice;
     const connected = active && callRec.connected;
     stopMic();
@@ -1021,7 +1191,9 @@ export function initChat({ show, back, openCall, openClass }) {
     flushPending();
     ws = null;
     const wasCall = mode === "call";
+    clearConnectTimeout();
     mode = "text";
+    syncCallBtn();
     callBox.hidden = true;
     callSaid.textContent = "";
     if (active && wasCall) finalizeCall();
@@ -1062,8 +1234,9 @@ export function initChat({ show, back, openCall, openClass }) {
     if (d.error) { hideTyping(); noteError(`出错：${d.error.message || d.error}`); return; }
 
     if (d.setupComplete) {
-      setReady(true);
-      if (callRec) callRec.connected = true;
+      clearConnectTimeout();
+      syncCallBtn();
+      if (callRec) { callRec.connected = true; callRec.connectedAt = Date.now(); }
       if (mode === "call") {
         setCallState("已接通，等对方开口…");
         send({ realtimeInput: { text: "Hello?" } });
@@ -1209,6 +1382,7 @@ export function initChat({ show, back, openCall, openClass }) {
   backBtn.addEventListener("click", () => back?.());
   callBtn.addEventListener("click", () => startCall());
   callEnd.addEventListener("click", hangUp);
+  muteBtn?.addEventListener("click", () => setMute(!micMuted));
 
   voiceBtn?.addEventListener("click", () => { if (mode !== "text") return; setVoiceMode(!voiceMode); });
 

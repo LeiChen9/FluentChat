@@ -1,8 +1,8 @@
-import { initChat } from "./live.js?v=20261216-06";
+import { initChat } from "./live.js?v=20261217-13";
 import { loadContacts } from "./personas.js?v=20261114-5";
 import { initCalls, setCallsUser } from "./calls.js?v=20261210-07";
 import { initClass } from "./class.js?v=20261210-01";
-import { initMoments } from "./moments.js?v=20261216-05";
+import { initMoments } from "./moments.js?v=20261217-13";
 import { maybeShowIntro } from "./intro.js?v=12";
 import { isIOSTab } from "./platform.js?v=2";
 // 四个主 tab + 三个子页（聊天 / 通话详情 / 课堂）。
@@ -15,13 +15,16 @@ const tabbar = document.querySelector(".tabbar");
 const stage = document.querySelector(".stage");
 
 let current = "chats";
+let returnTo = "chats"; // 通话详情从哪个页面来，返回就回哪
 // initChat 要引用 showView，showView 又要反过来在离开对话页时调它的 close，
 // 所以先给个占位，initChat 跑完再换成真身。两边都是点击时才执行，没影响。
 let leaveChat = () => {};
 const moments = initMoments();
 
 function showView(name) {
-  if (current === "chat" && name !== "chat") leaveChat();
+  if (name === "call" && current !== "call") returnTo = current;
+  // 只在回根页面时关聊天；从聊天 push 到通话详情要保留现场。
+  if (current === "chat" && ["chats", "class", "calls", "moments", "me"].includes(name)) leaveChat();
   current = name;
 
   for (const key of VIEWS) {
@@ -49,7 +52,7 @@ function showView(name) {
 
 const calls = initCalls({
   show: () => showView("call"),
-  back: () => showView("calls"),
+  back: () => showView(returnTo),
 });
 
 const chat = initChat({
@@ -77,8 +80,13 @@ let findPersona = null;
 
 // ── 认证：/me 查 cookie 会话；没登录先在覆盖层上完成登录/注册，再接着装数据 ──
 async function me() {
-  try { return await (await fetch("/me")).json(); } catch { return {}; }
+  try { return await (await fetch("/me")).json(); } catch { return { offline: true }; }
 }
+
+// 离线 ≠ 未登录：网络失败时沿用上次身份，别把已登录用户赶回登录页。
+const USER_KEY = "fluentchat:user";
+const lastUser = () => { try { return localStorage.getItem(USER_KEY) || ""; } catch { return ""; } };
+const rememberUser = (u) => { try { if (u) localStorage.setItem(USER_KEY, u); } catch {} };
 
 function showAuth() {
   return new Promise((done) => { // 登录/注册成功才 resolve，boot 才往下走
@@ -164,16 +172,25 @@ async function boot() {
   const statusP = me();
   const refreshP = chat.refresh().catch(() => {}); // 与登录检查并行：已登录时省一个冷启动往返
   const status = await statusP;
-  let user = status.user, fresh = false;
+  let user = status.user || (status.offline ? lastUser() : ""), fresh = false;
+  rememberUser(user);
   if (!user) {
     await maybeShowIntro(); // 先认识产品，再登录
     const auth = await showAuth();
     user = auth.user;
     fresh = auth.fresh;
+    rememberUser(user);
   }
+  const setOffline = (on) => {
+    const n = document.getElementById("offline-nudge");
+    if (n) n.hidden = !on;
+  };
+  setOffline(!!status.offline);
+  window.addEventListener("offline", () => setOffline(true));
+  window.addEventListener("online", () => setOffline(false));
   chat.setUser(user);
   setCallsUser(user);
-  paintProfile(status.user);
+  paintProfile(user);
   paintStats();
   startHeartbeat();
   if (!status.user) { await refreshP; chat.refresh(); }
@@ -409,6 +426,14 @@ initPullRefresh(document.getElementById("view-chats"), async () => {
   await chat.refresh();
   fetch("/ping", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ d: DEV_ID }) }).catch(() => {});
 });
+// 会话失效统一收口：任何模块撞到 401 都发这个事件，reload 后 boot 会摆出登录层。
+let unauth = false;
+window.addEventListener("fc:unauth", () => {
+  if (unauth) return;
+  unauth = true;
+  location.reload();
+});
+
 boot().then(openFromPush);
 setupProfileUI();
 

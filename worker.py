@@ -24,18 +24,24 @@ from backend.units import CLASS_INTRO, UNIT_LESSONS
 from backend.config import (AUTH_TOKENS_URL, HEAVY_USERS_PER_TICK,
                             HIST_MAX_CHARS, HIST_MAX_ITEMS, MODEL, NAMES,
                             PERSONAS, SPLIT_CAPS, UNITS, VOICE, VOICE_BY_ID)
+from backend.sticker_data import STICKERS, STICKER_IDS
 
 
 def to_messages(unit: str, history: list[dict], tz_offset: int = DEFAULT_TZ_OFFSET,
                 life_state: dict | None = None,
                 contact: dict | None = None, canon: str = "",
                 learner_state: dict | None = None,
-                rel_stage: str = "") -> list[dict]:
+                rel_stage: str = "", stickers: list | None = None) -> list[dict]:
     """NPC only: persona prompt + life + time sense; history as user/assistant."""
     ctx = build_time_context(history, tz_offset)
     sys_text = (_persona_system(unit, tz_offset, ctx['header'], life_state, contact,
                                canon, learner_state, rel_stage)
                 + "\n\n" + read_prompt('chat_json'))
+    if stickers:
+        lines = "\n".join(f"- {s['id']}: {s['text']} ({s['mood']})" for s in stickers)
+        sys_text += ("\n\n# Stickers you can send\n"
+                     "Use a sticker rarely, only when it truly fits. If you use one, "
+                     "put its id in the optional top-level \"sticker\" field.\n" + lines)
     msgs = [{"role": "system", "content": sys_text}]
     if not history:
         msgs.append({"role": "user", "content": "(Wait for the user to start.)"})
@@ -116,16 +122,17 @@ def parse_chat(raw: str) -> dict:
         except Exception:
             obj = {}
     reply = obj.get("reply") if isinstance(obj, dict) else None
+    sticker = str(obj.get("sticker") or "").strip()[:40] if isinstance(obj, dict) else ""
     if not isinstance(reply, str) or not reply.strip():
         reply = "" if s.startswith("{") else raw.strip()
-        return {"reply": reply, "energy": None, "thread": ""}
+        return {"reply": reply, "energy": None, "thread": "", "sticker": sticker}
     energy = obj.get("energy")
     if not isinstance(energy, (int, float)) or isinstance(energy, bool):
         energy = None
     else:
         energy = max(0.0, min(1.0, float(energy)))
     return {"reply": reply.strip(), "energy": energy,
-            "thread": str(obj.get("thread") or "").strip()}
+            "thread": str(obj.get("thread") or "").strip(), "sticker": sticker}
 
 
 def split_reply(unit: str, raw: str) -> list[str]:
@@ -177,7 +184,7 @@ WELCOME_REQ = (
     "thing to answer. Don't ask their name or where they live, and don't mention "
     "the app, learning English, or being told to say hi.)"
 )
-WELCOME_FALLBACK = "hey, i'm Leo. what are you doing right now?"
+WELCOME_FALLBACK = "hey, i'm {name}. what are you doing right now?"
 
 
 def _part_of_day(ms: int, tz_offset: int) -> str:
@@ -222,7 +229,12 @@ def sanitize_history(raw) -> list[dict]:
 
 
 def _rows_to_hist(rows: list) -> list[dict]:
-    return [{"who": r["role"], "text": r["text"], "t": r["t"]} for r in rows]
+    out = []
+    for r in rows:
+        text = (f"[sent a sticker: {r['text']}]"
+                if r["kind"] == "sticker" else r["text"])
+        out.append({"who": r["role"], "text": text, "t": r["t"]})
+    return out
 
 
 def clean_call_turns(raw) -> list[dict]:
@@ -413,6 +425,7 @@ def _voice_ext(mime: str) -> str:
 
 
 VOICE_ID_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")
+MEDIA_ID_RE = re.compile(r"[A-Za-z0-9_-]{4,64}")
 
 
 async def _prepare_reply(env, user: str, unit: str, now: int, tz: int):
@@ -489,6 +502,7 @@ class Default(WorkerEntrypoint):
         bind_worker_env(self.env)
         auth.bind_r2(self.env)
         path = str(request.url).split("?", 1)[0]
+        route = urlsplit(str(request.url)).path  # 相对路径：前缀/分段匹配用它，别用绝对 URL
         query = dict(pair.split("=", 1) for pair in urlsplit(str(request.url)).query.split("&") if "=" in pair)
 
         if request.method == "POST" and path.endswith("/register"):
@@ -524,6 +538,9 @@ class Default(WorkerEntrypoint):
                          "leased": int(h.get("leased") or 0) if h else 0,
                          "dead": int(h.get("dead") or 0) if h else 0},
             })
+
+        if request.method == "GET" and path.endswith("/stickers"):
+            return Response.json({"stickers": STICKERS})
 
         if request.method == "GET" and path.endswith("/practice/plan"):
             if not user:
@@ -592,8 +609,8 @@ class Default(WorkerEntrypoint):
                     f"mreact:{post['id']}:{unit}", {"moment_id": post["id"]}, now)
             return Response.json({"moment": post})
 
-        if request.method == "POST" and path.startswith("/moments/"):
-            parts = [p for p in path.split("/") if p]
+        if request.method == "POST" and route.startswith("/moments/"):
+            parts = [p for p in route.split("/") if p]
             moment_id = unquote(parts[-2]) if len(parts) >= 2 else ""
             action = parts[-1] if parts else ""
             if not moment_id:
@@ -644,8 +661,13 @@ class Default(WorkerEntrypoint):
             body = await request.json()
             unit = body.get("unit")
             text = str(body.get("text") or "").strip()[:2000]
+            sticker = str(body.get("sticker") or "").strip()
             if unit not in PERSONAS:
                 return Response.json({"error": f"unit 只收 {sorted(PERSONAS)}"}, status=400)
+            if sticker:
+                if sticker not in STICKER_IDS:
+                    return Response.json({"error": "表情不存在"}, status=400)
+                text = sticker
             if not text:
                 return Response.json({"error": "消息不能为空"}, status=400)
             client_id = str(body.get("client_id") or "")[:64] or None
@@ -653,7 +675,8 @@ class Default(WorkerEntrypoint):
             tz = clamp_tz(body.get("tz"))
             await convo.set_tz(self.env, user, tz)
             mid, st, wake, due = await _store_user_message(
-                self.env, user, unit, text, now, tz, client_id=client_id)
+                self.env, user, unit, text, now, tz,
+                kind="sticker" if sticker else "text", client_id=client_id)
             return Response.json({"id": mid, "t": now, "status": st,
                                   "wake_at": wake, "reply_due_at": due})
 
@@ -715,6 +738,11 @@ class Default(WorkerEntrypoint):
             conv = await convo.load(self.env, user, unit, now)
             st = convo.status(contact, conv, user, unit, now, tz)
             rows = await convo.tail(self.env, user, unit, after, limit, before)
+            # 任何人第一次打开的空会话，都由这位朋友先开口，而不是留个空壳等用户打字。
+            if not rows and after == 0 and before == 0:
+                await convo.ensure_job(self.env, user, unit, "welcome",
+                                       f"welcome:{user}:{unit}", now, now)
+                await self._kick_due(self.env, user, unit)
             cursor = int(rows[-1]["id"]) if rows else after
             typing = bool(conv["turn_id"] and int(conv["turn_expires_at"] or 0) > now)
             nxt = await convo.pending_due(self.env, user, unit)
@@ -749,6 +777,25 @@ class Default(WorkerEntrypoint):
                 print(f"[voice] read failed: {type(e).__name__}: {str(e)[:120]}")
                 return Response.json({"error": "语音读取失败"}, status=502)
 
+        if request.method == "GET" and route.startswith("/media/"):
+            if not user:
+                return Response.json({"error": "请先登录"}, status=401)
+            media_id = route[len("/media/"):]
+            if not MEDIA_ID_RE.fullmatch(media_id):
+                return Response.json({"error": "媒体不存在"}, status=404)
+            try:
+                obj = await self.env.DATA.get(f"media/{media_id}")
+                if obj is None:
+                    return Response.json({"error": "媒体不存在"}, status=404)
+                t_obj = await self.env.DATA.get(f"media/{media_id}.type")
+                mime = (await t_obj.text()).strip() if t_obj is not None else "image/jpeg"
+                return Response(obj.body, headers={
+                    "Content-Type": mime,
+                    "Cache-Control": "private, max-age=86400"})
+            except Exception as e:
+                print(f"[media] read failed: {type(e).__name__}: {str(e)[:120]}")
+                return Response.json({"error": "媒体读取失败"}, status=502)
+
         if request.method == "GET" and path.endswith("/conversations"):
             if not user:
                 return Response.json({"error": "请先登录"}, status=401)
@@ -756,7 +803,7 @@ class Default(WorkerEntrypoint):
             tz = int((await convo.prefs(self.env, user))["tz_offset"])
             if not await convo.has_messages(self.env, user):
                 await convo.ensure_job(self.env, user, "persona-leo", "welcome",
-                                       f"welcome:{user}", now, now)
+                                       f"welcome:{user}:persona-leo", now, now)
                 await self._kick_due(self.env, user, "persona-leo")
             units = sorted(PERSONAS)
             convs = await convo.load_all(self.env, user, units, now)
@@ -1305,7 +1352,7 @@ class Default(WorkerEntrypoint):
             await convo.retry(env, job, now, "contact missing")
             return
         conv = await convo.load(env, user, unit, now)
-        if kind == "welcome" and await convo.has_messages(env, user):
+        if kind == "welcome" and await convo.has_unit_messages(env, user, unit):
             await convo.finish(env, job["id"], now)
             return
         if kind != "welcome" and convo.status(contact, conv, user, unit, now, tz) == "offline":
@@ -1322,7 +1369,8 @@ class Default(WorkerEntrypoint):
             canon = await moments.canon_context(env, unit)
             learned = await learner.load(env, user)
             msgs = to_messages(unit, hist, tz, lif, contact, canon, learned,
-                               rel_stage=await _relation(env, user, unit, tz))
+                               rel_stage=await _relation(env, user, unit, tz),
+                               stickers=STICKERS if kind in ("reply", "burst") else None)
             if kind == "proactive":
                 try:
                     unans = int(json.loads(job.get("payload") or "{}").get("unans") or 0)
@@ -1348,12 +1396,17 @@ class Default(WorkerEntrypoint):
                         parsed["reply"] = simple
                         print(f"[simplify] {user}/{unit} band={learned['band']} "
                               f"out={bad[:4]}")
+            sticker = parsed.get("sticker") or ""
+            if sticker not in STICKER_IDS or kind not in ("reply", "burst"):
+                sticker = ""
             parts = split_reply(unit, json.dumps(
                 {"reply": parsed["reply"], "energy": parsed["energy"]}))
-            if not parts:
+            if not parts and not sticker:
                 raise RuntimeError("empty reply")
             if kind in ("proactive", "welcome") and len(parts) > 1:
                 parts = [" ".join(parts)]
+            if sticker:
+                parts.append({"kind": "sticker", "text": sticker})
             done = convo.now_ms()
             glow = int((contact.get("glow") or 15) * 60_000)
             ok = await convo.complete(env, user, unit, turn, parts, done, glow,
@@ -1375,7 +1428,7 @@ class Default(WorkerEntrypoint):
             print(f"[turn] {user}/{unit} failed: {type(e).__name__}: {str(e)[:160]}")
             if (kind == "welcome"
                     and int(job.get("attempts") or 0) >= convo.JOB_MAX_ATTEMPTS.get("welcome", 3)):
-                await self._welcome_fallback(env, user)
+                await self._welcome_fallback(env, user, unit)
                 await convo.finish(env, job["id"], convo.now_ms())
             else:
                 if (kind == "reply"
@@ -1388,17 +1441,18 @@ class Default(WorkerEntrypoint):
                         await self._push_unit(env, user, unit)
                 await convo.retry(env, job, now, f"{type(e).__name__}: {str(e)[:160]}")
 
-    async def _welcome_fallback(self, env, user: str) -> None:
+    async def _welcome_fallback(self, env, user: str, unit: str) -> None:
         """模型链始终失败时的兜底：保证新用户一定收到第一条，绝不静默。"""
         now = convo.now_ms()
-        await convo.ensure(env, user, "persona-leo", now)
+        name = unit.split("-", 1)[-1].capitalize()
+        await convo.ensure(env, user, unit, now)
         await env.DB.prepare(
             "INSERT INTO messages(user,unit,role,kind,text,t,client_id) "
             "VALUES(?,?,'ai','text',?,?,?) "
             "ON CONFLICT(user,unit,client_id) DO NOTHING"
-        ).bind(user, "persona-leo", WELCOME_FALLBACK, now,
-               f"welcome-fallback:{user}").run()
-        await self._push_unit(env, user, "persona-leo")
+        ).bind(user, unit, WELCOME_FALLBACK.format(name=name), now,
+               f"welcome-fallback:{user}:{unit}").run()
+        await self._push_unit(env, user, unit)
 
     async def _maybe_burst(self, env, user, unit, contact, job, now, follow=False):
         chance, cap = contact.get("burst") or [0, 0]

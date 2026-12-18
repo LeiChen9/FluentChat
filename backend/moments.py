@@ -136,7 +136,7 @@ async def feed(env, user: str, before: int = 0, limit: int = DEFAULT_LIMIT) -> l
     limit = min(MAX_LIMIT, max(1, int(limit or DEFAULT_LIMIT)))
     before = max(0, int(before or 0))
     rows = await env.DB.prepare(
-        "SELECT id,scope,unit,kind,text,published_at FROM moment_posts "
+        "SELECT id,scope,unit,kind,text,published_at,meta FROM moment_posts "
         "WHERE published_at<=? "
         "AND ((scope='canon' AND published_at>=?) OR (user=? AND scope IN ('echo','user'))) "
         "AND (?=0 OR published_at<?) "
@@ -148,6 +148,13 @@ async def feed(env, user: str, before: int = 0, limit: int = DEFAULT_LIMIT) -> l
         rs = reacts.get(item["id"], [])
         item["reactions"] = rs
         item["liked"] = any(r["kind"] == "like" and r["actor"] == "me" for r in rs)
+        try:
+            meta = json.loads(item.pop("meta") or "{}")
+        except Exception:
+            meta = {}
+        imgs = meta.get("images") if isinstance(meta, dict) else None
+        item["images"] = ([str(x) for x in imgs if isinstance(x, str) and x][:4]
+                          if isinstance(imgs, list) else [])
     return items
 
 

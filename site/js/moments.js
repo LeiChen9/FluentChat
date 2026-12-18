@@ -1,7 +1,7 @@
 // 朋友圈：global canon + 当前用户 overlay；文字、点赞、评论都在这里。
 import { el } from "./dom.js?v=1";
 import { loadContacts } from "./personas.js?v=20261114-5";
-import { fmtRowTime } from "./live.js?v=20261216-06";
+import { fmtRowTime } from "./time.js?v=1";
 
 const DEFAULT_AVATAR = "assets/npc-cat.webp";
 
@@ -18,6 +18,52 @@ export function initMoments() {
   let viewer = { name: "You", avatar: DEFAULT_AVATAR };
   let loading = false;
   let lastPublished = 0;
+  let lightbox = null;
+  let lbImages = [];
+  let lbIndex = 0;
+  let lbSwiped = false;
+  function showLightboxImage() {
+    lightbox.querySelector(".moment-lightbox__img").src =
+      `/media/${encodeURIComponent(lbImages[lbIndex])}`;
+  }
+  function moveLightbox(delta) {
+    if (lbImages.length < 2) return;
+    lbIndex = (lbIndex + delta + lbImages.length) % lbImages.length;
+    showLightboxImage();
+  }
+  function openLightbox(images, index) {
+    lbImages = images;
+    lbIndex = index;
+    if (!lightbox) {
+      lightbox = el("div", "moment-lightbox");
+      const big = el("img", "moment-lightbox__img");
+      let touchX = 0;
+      lightbox.addEventListener("touchstart", (e) => {
+        touchX = e.changedTouches?.[0]?.clientX ?? 0;
+      }, { passive: true });
+      lightbox.addEventListener("touchend", (e) => {
+        const dx = (e.changedTouches?.[0]?.clientX ?? touchX) - touchX;
+        if (Math.abs(dx) > 40) {
+          lbSwiped = true;
+          setTimeout(() => { lbSwiped = false; }, 300);
+          moveLightbox(dx < 0 ? 1 : -1);
+        }
+      }, { passive: true });
+      lightbox.append(big);
+      lightbox.addEventListener("click", () => {
+        if (!lbSwiped) lightbox.hidden = true;
+      });
+      document.body.append(lightbox);
+      document.addEventListener("keydown", (e) => {
+        if (lightbox.hidden) return;
+        if (e.key === "Escape") lightbox.hidden = true;
+        if (e.key === "ArrowLeft") moveLightbox(-1);
+        if (e.key === "ArrowRight") moveLightbox(1);
+      });
+    }
+    showLightboxImage();
+    lightbox.hidden = false;
+  }
   const moreBtn = document.createElement("button");
   moreBtn.className = "moment-more";
   moreBtn.textContent = "加载更多";
@@ -32,12 +78,19 @@ export function initMoments() {
         (peoplePromise ??= loadContacts()).catch(() => []),
       ]);
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) { window.dispatchEvent(new CustomEvent("fc:unauth")); return; }
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       if (data.viewer) {
         viewer = { ...data.viewer, avatar: data.viewer.avatar || DEFAULT_AVATAR };
         renderCover();
       }
 
+      // 重渲染前收起草稿，画完再放回，避免把正在写的评论冲掉。
+      const drafts = new Map();
+      for (const c of list.querySelectorAll(".moment")) {
+        const i = c.querySelector(".moment__reply-input");
+        if (i?.value.trim()) drafts.set(c.dataset.id, i.value);
+      }
       list.replaceChildren();
       const byUnit = new Map((people || []).map((p) => [p.id, p]));
       const rows = Array.isArray(data.moments) ? data.moments : [];
@@ -47,11 +100,17 @@ export function initMoments() {
         return;
       }
       for (const m of rows) list.append(card(m, byUnit));
+      for (const c of list.querySelectorAll(".moment")) {
+        const v = drafts.get(c.dataset.id);
+        if (!v) continue;
+        const r = c.querySelector(".moment__reply"), i = c.querySelector(".moment__reply-input");
+        if (r && i) { r.hidden = false; i.value = v; }
+      }
       lastPublished = rows[rows.length - 1].published_at || 0;
       moreBtn.hidden = rows.length < 20;
       if (!moreBtn.parentElement) list.parentNode?.insertBefore?.(moreBtn, list.nextSibling);
     } catch {
-      list.replaceChildren(el("p", "moment-empty", "朋友圈暂时很安静。"));
+      list.replaceChildren(el("p", "moment-empty", "加载失败，稍后再试。"));
     } finally {
       loading = false;
     }
@@ -79,6 +138,8 @@ export function initMoments() {
   moreBtn.addEventListener("click", async () => {
     if (loading || !lastPublished) return;
     loading = true;
+    moreBtn.disabled = true;
+    moreBtn.textContent = "加载中…";
     try {
       const res = await fetch(`/moments?before=${lastPublished}&limit=20`, { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
@@ -89,12 +150,19 @@ export function initMoments() {
       for (const m of rows) list.append(card(m, byUnit));
       if (rows.length) lastPublished = rows[rows.length - 1].published_at || lastPublished;
       moreBtn.hidden = rows.length < 20;
-    } catch {} finally { loading = false; }
+    } catch (e) {
+      notify(e.message || "加载失败");
+    } finally {
+      loading = false;
+      moreBtn.disabled = false;
+      moreBtn.textContent = "加载更多";
+    }
   });
 
   function card(m, byUnit) {
     const p = author(m.unit, byUnit);
     const node = el("article", "moment");
+    node.dataset.id = m.id;
     node.append(avatar(p), body(m, byUnit, p));
     return node;
   }
@@ -105,6 +173,20 @@ export function initMoments() {
       el("b", "moment__name", p.name),
       el("p", "moment__text", m.text),
     );
+    const images = Array.isArray(m.images) ? m.images.slice(0, 4) : [];
+    if (images.length) {
+      const grid = el("div", "moment__images");
+      grid.dataset.count = String(images.length);
+      images.forEach((id, idx) => {
+        const img = el("img", "moment__img");
+        img.src = `/media/${encodeURIComponent(id)}`;
+        img.alt = "";
+        img.loading = "lazy";
+        img.addEventListener("click", () => openLightbox(images, idx));
+        grid.append(img);
+      });
+      box.append(grid);
+    }
 
     const reactions = Array.isArray(m.reactions) ? m.reactions : [];
     const likes = reactions.filter((r) => r.kind === "like");
@@ -119,10 +201,13 @@ export function initMoments() {
     like.setAttribute("aria-label", m.liked ? "Unlike" : "Like");
     like.setAttribute("aria-pressed", String(!!m.liked));
     like.addEventListener("click", async () => {
+      like.disabled = true;
       try {
         await sendJson(`/moments/${encodeURIComponent(m.id)}/like`, {});
         await refresh();
-      } catch {}
+      } catch (e) {
+        notify(e.message || "点赞失败");
+      } finally { like.disabled = false; }
     });
 
     const toggle = el("button", "moment__act", "评论");
@@ -163,9 +248,12 @@ export function initMoments() {
       replySend.disabled = true;
       try {
         await sendJson(`/moments/${encodeURIComponent(m.id)}/comment`, { text });
+        replyInput.value = "";
+        reply.hidden = true;
         await refresh();
-      } catch {
+      } catch (e) {
         replySend.disabled = false;
+        notify(e.message || "评论失败");
       }
     });
     toggle.addEventListener("click", () => {
@@ -177,6 +265,12 @@ export function initMoments() {
     return box;
   }
 
+  function notify(text) {
+    const n = el("p", "moment-empty moment-notice", text);
+    list.prepend(n);
+    setTimeout(() => n.remove(), 4000);
+  }
+
   async function sendJson(url, payload) {
     const res = await fetch(url, {
       method: "POST",
@@ -184,6 +278,7 @@ export function initMoments() {
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) window.dispatchEvent(new CustomEvent("fc:unauth"));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     return data;
   }
@@ -199,14 +294,17 @@ export function initMoments() {
       if (form) form.hidden = true;
       send.disabled = false;
       await refresh();
-    } catch {
+    } catch (e) {
       send.disabled = false;
+      notify(e.message || "发布失败");
     }
   });
 
   setInterval(() => {
     const view = document.getElementById("view-moments");
-    if (document.visibilityState === "visible" && view && !view.hidden) refresh();
+    if (document.visibilityState !== "visible" || !view || view.hidden) return;
+    if ((form && !form.hidden) || document.activeElement?.closest?.(".moment__reply")) return;
+    refresh();
   }, 20000);
 
   return { refresh };

@@ -226,7 +226,7 @@ async def append(env, user: str, unit: str, role: str, text: str, t: int,
 async def recent(env, user: str, unit: str, limit: int = 30) -> list:
     rows = await _all(env,
         "SELECT id,role,text,t,kind,hidden FROM messages "
-        "WHERE user=? AND unit=? AND kind IN ('text','transcript','voice') "
+        "WHERE user=? AND unit=? AND kind IN ('text','transcript','voice','sticker') "
         "AND hidden=0 ORDER BY id DESC LIMIT ?", user, unit, limit)
     return list(reversed(rows))
 
@@ -270,7 +270,7 @@ async def last_any_many(env, user: str, units: list[str]) -> dict:
     rows = await _all(env,
         f"SELECT * FROM messages WHERE id IN ("
         f"SELECT MAX(id) FROM messages WHERE user=? AND unit IN ({ph}) "
-        f"AND kind IN ('text','call','voice') AND hidden=0 GROUP BY unit)",
+        f"AND kind IN ('text','call','voice','sticker') AND hidden=0 GROUP BY unit)",
         user, *units)
     return {r["unit"]: r for r in rows}
 
@@ -297,6 +297,11 @@ async def unread_many(env, user: str, units: list[str]) -> dict:
 
 async def has_messages(env, user: str) -> bool:
     return await _first(env, "SELECT 1 AS x FROM messages WHERE user=? LIMIT 1", user) is not None
+
+
+async def has_unit_messages(env, user: str, unit: str) -> bool:
+    return await _first(env, "SELECT 1 AS x FROM messages WHERE user=? AND unit=? LIMIT 1",
+                        user, unit) is not None
 
 
 async def stats(env, user: str) -> dict:
@@ -540,20 +545,24 @@ async def release_turn(env, user: str, unit: str, turn: str, now: int) -> None:
         "WHERE user=? AND unit=? AND turn_id=?").bind(now, user, unit, turn).run()
 
 
-async def complete(env, user: str, unit: str, turn: str, parts: list[str],
+async def complete(env, user: str, unit: str, turn: str, parts: list,
                    now: int, glow_ms: int, job_id: int, proactive: bool = False) -> bool:
     read = await _first(env,
         "SELECT COALESCE(MAX(id),0) AS id FROM messages WHERE user=? AND unit=? "
         "AND role='me' AND kind='text'", user, unit)
     read = int(read["id"]) if read else 0
-    stmts = [
-        env.DB.prepare(
+    stmts = []
+    for i, part in enumerate(parts):
+        if isinstance(part, dict):
+            kind = str(part.get("kind") or "text")
+            text = str(part.get("text") or "")
+        else:
+            kind, text = "text", str(part)
+        stmts.append(env.DB.prepare(
             "INSERT INTO messages(user,unit,role,kind,text,t,turn_id) "
-            "SELECT ?,?,'ai','text',?,?,? WHERE EXISTS("
+            "SELECT ?,?,'ai',?,?,?,? WHERE EXISTS("
             "SELECT 1 FROM conversations WHERE user=? AND unit=? AND turn_id=?)")
-        .bind(user, unit, part, now + i, turn, user, unit, turn)
-        for i, part in enumerate(parts)
-    ]
+            .bind(user, unit, kind, text, now + i, turn, user, unit, turn))
     if proactive:
         stmts.append(env.DB.prepare(
             "UPDATE conversations SET proactive_sent=proactive_sent+1, "

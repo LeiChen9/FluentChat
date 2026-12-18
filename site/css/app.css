@@ -589,6 +589,10 @@ button {
   color: var(--ink-2);
   white-space: pre-wrap;
 }
+.msg--image { padding: 4px; overflow: hidden; }
+.msg--image img { display: block; max-width: 220px; max-height: 280px; border-radius: 14px; object-fit: cover; }
+.msg--image.is-broken img { display: none; }
+.msg--image.is-broken::after { content: "图片加载失败"; display: block; padding: 8px 10px; font-size: 13px; color: var(--ink-2); }
 
 /* 生成失败：右下角红叹号徽标，点按重发（live.js failMark） */
 .msg--fail {
@@ -730,7 +734,8 @@ button {
 
 /* 发送 + 语音切换：同尺寸圆钮，只差图标和底色 */
 .chat-send,
-.chat-voice {
+.chat-voice,
+.chat-sticker {
   flex: 0 0 auto;
   width: 40px; height: 40px;
   margin-bottom: 1px;
@@ -754,18 +759,41 @@ button {
 }
 .chat-send:not(:disabled):active { opacity: .78; }
 
-.chat-voice {
+.chat-voice,
+.chat-sticker {
   border: 0.5px solid var(--hairline);
   background: var(--bg);
   color: var(--ink-2);
 }
-.chat-voice svg { width: 21px; height: 21px; }
+.chat-voice svg,
+.chat-sticker svg { width: 21px; height: 21px; }
+.chat-sticker.is-open { color: var(--accent); }
 .chat-voice .ico-kbd { display: none; }
 .chat-bar.is-voice .chat-voice { color: var(--accent); }
 .chat-bar.is-voice .chat-voice .ico-mic { display: none; }
 .chat-bar.is-voice .chat-voice .ico-kbd { display: block; }
 .chat-bar.is-voice .chat-input,
-.chat-bar.is-voice .chat-send { display: none; }
+.chat-bar.is-voice .chat-send,
+.chat-bar.is-voice .chat-sticker { display: none; }
+
+/* 表情面板：微信式底部展开，点表情直接发送 */
+.sticker-panel {
+  flex: 0 0 auto;
+  max-height: 38vh;
+  overflow-y: auto;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+  background: var(--bar-bg);
+  border-top: 0.5px solid var(--hairline);
+}
+.sticker-panel[hidden] { display: none; }
+.view--chat:has(.sticker-panel:not([hidden])) .chat-bar { padding-bottom: 8px; }
+.sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.sticker-btn { padding: 0; border: 0; background: none; cursor: pointer; border-radius: 10px; }
+.sticker-btn img { width: 100%; aspect-ratio: 1 / 1; display: block; border-radius: 10px; }
+
+/* 表情消息：不套气泡，只显示贴纸 */
+.msg--sticker { padding: 0; background: none; border: 0; max-width: 140px; }
+.msg--sticker img { width: 120px; height: 120px; display: block; object-fit: contain; }
 
 /* 语音模式下的整条「按住说话」键（在输入井里） */
 .chat-hold {
@@ -869,6 +897,11 @@ button {
   color: var(--accent);
 }
 
+.call__timer {
+  margin: 4px 0 0;
+  font-size: 15px; color: var(--ink-2); font-variant-numeric: tabular-nums;
+}
+
 .call__said {
   margin: 26px 0 0;
   max-width: 30em;
@@ -878,8 +911,18 @@ button {
   color: var(--ink-2);
 }
 
-.call__end {
+.call__mute {
   margin-top: auto;
+  padding: 10px 22px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-1);
+  font-size: 14px;
+}
+
+.call__end {
+  margin-top: 18px;
   width: 68px; height: 68px;
   display: grid; place-items: center;
   padding: 0;
@@ -1774,6 +1817,14 @@ button.msg--quota {
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+.moment__images { display: grid; gap: 3px; margin-top: 6px; border-radius: 10px; overflow: hidden; }
+.moment__images[data-count="1"] { grid-template-columns: 1fr; }
+.moment__images[data-count="2"], .moment__images[data-count="3"], .moment__images[data-count="4"] { grid-template-columns: 1fr 1fr; }
+.moment__images img { display: block; width: 100%; aspect-ratio: 1 / 1; object-fit: cover; cursor: zoom-in; }
+.moment__images[data-count="1"] img { aspect-ratio: 4 / 5; max-height: 420px; }
+.moment-lightbox { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 0; background: #000; -webkit-tap-highlight-color: transparent; touch-action: none; user-select: none; }
+.moment-lightbox[hidden] { display: none; }
+.moment-lightbox__img { max-width: 100vw; max-height: 100vh; width: auto; height: auto; object-fit: contain; }
 
 .moment__time {
   font-style: normal;

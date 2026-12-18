@@ -106,7 +106,7 @@ globalThis.confirm = () => true;
 const now = Date.now();
 const userPosts = [];
 let leoStatus = "active";
-let cursor = 2;
+let cursor = 3;
 const calls = [];
 let replySent = false;
 let allowReply = false;
@@ -115,6 +115,7 @@ let sentCid = null;
 const initial = [
   { id: 1, role: "me", kind: "text", text: "Hello Leo", t: now - 5000, hidden: 0, client_id: null },
   { id: 2, role: "ai", kind: "text", text: "Hi Rice", t: now - 4000, hidden: 0, client_id: null },
+  { id: 3, role: "ai", kind: "image", text: "test_asset", t: now - 3000, hidden: 0, client_id: null },
 ];
 const json = (obj) => ({ ok: true, status: 200, json: async () => obj });
 const text = (s) => ({ ok: true, status: 200, text: async () => s });
@@ -273,7 +274,10 @@ await tick(20);
 const body = els.get("chat-body");
 chatList.children[0].children[0].fire("click");
 await tick(30);
-if (body.children.length !== 3) throw new Error(`initial render: ${body.children.length}`);
+if (body.children.length !== 4) throw new Error(`initial render: ${body.children.length}`);
+if (!body.children.some((n) => String(n.className).includes("msg--image"))) {
+  throw new Error("image message not rendered");
+}
 console.log("✓ 打开对话拉服务端时间线:", body.children.length);
 
 allowReply = true;
